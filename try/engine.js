@@ -191,9 +191,10 @@
   //   picks：某個注音最後選了哪個詞（不看前後文，加分小，避免「在」「再」學過頭）
   //   left / right：在某個前一個詞／後一個詞旁邊選了哪個詞（看前後文，加分大）
   //   usage：常用的詞，微幅加分
+  //   accepts：自動選的詞沒改就送出（前一個詞|注音|詞），下次同樣的前後文更優先；加分比手動選的小
   // 分兩層：base 是內建預設（擁有者訓練好、打包進網頁的），個人學習疊在上面。
   // 同一筆資料取兩層中比較大的次數，不相加，避免擁有者自己的紀錄被算兩次。
-  const KINDS = ['picks', 'left', 'right', 'usage', 'phrases'];
+  const KINDS = ['picks', 'left', 'right', 'usage', 'phrases', 'accepts'];
 
   class UserModel {
     constructor(data, base) {
@@ -220,12 +221,13 @@
       this.left = data.left || {};
       this.right = data.right || {};
       this.usage = data.usage || {};
+      this.accepts = data.accepts || {};
       // 自己造的詞：手動選字後組出來的詞（例如「大家」＋「好」→「大家好」），key：注音|詞
       this.phrases = data.phrases || {};
       this.phraseIndex = null;
     }
 
-    toJSON() { return { v: 1, picks: this.picks, left: this.left, right: this.right, usage: this.usage, phrases: this.phrases }; }
+    toJSON() { return { v: 1, picks: this.picks, left: this.left, right: this.right, usage: this.usage, phrases: this.phrases, accepts: this.accepts }; }
 
     // 依音節數分組，查詢時只比對同長度的詞
     phrasesOfLength(n) {
@@ -253,7 +255,7 @@
       const p = this.count('picks', e.r + '|' + e.w);
       if (p) b += Math.min(3, 0.6 * Math.log1p(p));
       const u = this.count('usage', e.w);
-      if (u) b += Math.min(1, 0.15 * Math.log1p(u));
+      if (u) b += Math.min(1.5, 0.3 * Math.log1p(u));
       return b;
     }
 
@@ -263,6 +265,9 @@
       let b = 0;
       const l = this.count('left', prev.w + '|' + e.r + '|' + e.w);
       if (l) b += 6 + Math.log1p(l);
+      // 自動選的沒改就送出：用越多次加越多，最多 3 分（手動選的至少 6 分，改過一次就會蓋過去）
+      const a = this.count('accepts', prev.w + '|' + e.r + '|' + e.w);
+      if (a) b += Math.min(3, 1.2 * Math.log1p(a));
       if (prev.r) {
         const r = this.count('right', prev.r + '|' + prev.w + '|' + e.w);
         if (r) b += 6 + Math.log1p(r);
@@ -275,7 +280,11 @@
       nodes.forEach((n, i) => {
         if (n.fallback) return;
         inc(this.usage, n.w);
-        if (!n.picked) return;
+        if (!n.picked) {
+          const prev = i > 0 ? nodes[i - 1] : (leftWord ? { w: leftWord } : null);
+          if (prev && prev.w) inc(this.accepts, prev.w + '|' + n.r + '|' + n.w);
+          return;
+        }
         inc(this.picks, n.r + '|' + n.w);
         const prev = i > 0 ? nodes[i - 1] : (leftWord ? { w: leftWord } : null);
         if (prev && prev.w) inc(this.left, prev.w + '|' + n.r + '|' + n.w);
@@ -734,6 +743,9 @@
     { bad: /(?<![我你妳他她您的老阿爸姑舅姨伯叔奶祖乾後繼親媽爹大小叫想找問跟和給陪帶看])媽(?=$|[，。！？ ])/g, fix: '嗎' },
     // 幫我加、幫你加（打到一半句子停在這裡時）；幫我家人、幫我家裡後面有接東西，不受影響
     { bad: /(?<=幫(我|你|妳|他|她|忙))家(?=$|[，。！？ ])/g, fix: '加' },
+    // 亂加、再加、不要加、可以加：這些字後面接的是動作，不會是「家」
+    // （單字「家」比「加」常見，前後文模型又沒收到「亂加」，所以會選錯）；家人、家裡、家長這類後面有接字的不受影響
+    { bad: /(?<=亂|再|別|先|不用|不要|可以|能|又|還|也|就)家(?![人裡中具族庭園鄉長用事務電教屬門])/g, fix: '加' },
     // 請人坐：要不要先坐一下、請坐一下（後面沒有接事情時）
     { bad: /(?<=要不要先?|請先?|先進來)做(?=一下吧?(?:$|[，。！？]))/g, fix: '坐' },
     // 坐位置：這個位置可以坐嗎、椅子可以坐
@@ -1014,7 +1026,8 @@
         case 'Backspace':
           if (!this.composing) break;
           out.handled = true;
-          if (this.pending) this.pending = this.pending.slice(0, -1);
+          // 照注音的排法從後面刪（先打 ㄧㄠ 再打 ㄉ，顯示 ㄉㄧㄠ，刪的是 ㄠ）
+          if (this.pending) this.pending = this.orderedPending().slice(0, -1);
           else if (this.cursor > 0) this.removeSyllable(this.cursor - 1);
           break;
         case 'Delete':
@@ -1105,6 +1118,9 @@
         }
         return;
       }
+      // 前一個字打成沒有這個音（ㄍㄛˋ），接著補的符號放進去湊得出國語的音，就是在補打漏掉的符號：
+      // 拿掉聲調變回還沒打完的 ㄍㄨㄛ，聲調重新打
+      if (!this.pending && this.repairPrev(sym)) return;
       // 微軟打法：一個音要按聲調或空白鍵才結束，打到同一個位置（聲母、介音、韻母）的符號就換掉原本的，
       // 所以 ㄊㄨㄢ 再按 ㄍ 會變 ㄍㄨㄢ，先打 ㄜ 再打 ㄇ 也會排成 ㄇㄜ
       // 換上去之後湊不出國語的音（ㄈㄦ）就不收這個符號，回報 beep 讓外殼發出提示音
@@ -1122,6 +1138,18 @@
       if (filled.some((s) => s >= slot) || (this.pending && !this.engine.dict.isSyllablePrefix(joined))) this.finishSyllable(null);
       this.pending += sym;
       this.maybeAutoCommit(out);
+    }
+
+    repairPrev(sym) {
+      const prev = this.syls[this.cursor - 1];
+      if (!prev || prev.punct || prev.tone === null) return false;
+      const has = (body) => (this.engine.dict.byReading.get(body + prev.tone) || []).some((e) => e.w !== body + prev.tone);
+      if (has(prev.body)) return false;
+      const body = [...prev.body].filter((c) => slotOf(c) !== slotOf(sym)).concat(sym).sort((a, b) => slotOf(a) - slotOf(b)).join('');
+      if (!this.engine.dict.canFormSyllable(body)) return false;
+      this.removeSyllable(this.cursor - 1);
+      this.pending = body;
+      return true;
     }
 
     finishSyllable(tone) {
@@ -1236,6 +1264,7 @@
       out.handled = true;
       const ps = this.opts.pageSize;
       const c = this.cand;
+      if (c.expanded) return this.handleGridKey(k, out);
       const pages = Math.ceil(c.list.length / ps);
       const digit = /^(Digit|Numpad)([1-9])$/.exec(k.code);
       if (digit && !k.shift) {
@@ -1243,7 +1272,6 @@
         if (item) this.selectCandidate(item);
         return out;
       }
-      if (c.expanded) return this.handleGridKey(k, out);
       switch (k.code) {
         case 'Escape': this.cand = null; break;
         case 'Enter': case 'NumpadEnter': this.selectCandidate(c.list[c.hi]); break;
@@ -1266,42 +1294,42 @@
       return out;
     }
 
-    // 攤開的候選字表：每列 pageSize 個，一次顯示 GRID_ROWS 列；
-    // 方向鍵移動、數字選高亮那一列的第幾個、空白往下翻、Esc 或在第一列按上收回成一般選字窗
+    // 攤開的候選字表：直的一行 GRID_PER_COL 個，滿了往右再開一行，一次顯示 GRID_COLS 行；
+    // ← → 換行、↑ ↓ 在這一行裡移動、數字 1～9（0 是第 10 個）選高亮那一行的字、空白往右翻、Esc 收回成一般選字窗
     candGrid() {
-      const c = this.cand, cols = this.opts.pageSize;
-      const rows = Math.ceil(c.list.length / cols);
-      const items = c.list.slice(c.top * cols, (c.top + Composer.GRID_ROWS) * cols);
-      return { cols, rows, top: c.top, hiRow: Math.floor(c.hi / cols), items };
+      const c = this.cand, per = Composer.GRID_PER_COL;
+      const totalCols = Math.ceil(c.list.length / per);
+      const items = c.list.slice(c.left * per, (c.left + Composer.GRID_COLS) * per);
+      return { per, totalCols, left: c.left, hiCol: Math.floor(c.hi / per), items };
     }
 
     scrollGrid() {
-      const c = this.cand, cols = this.opts.pageSize, R = Composer.GRID_ROWS;
-      const row = Math.floor(c.hi / cols);
-      if (c.top === undefined) c.top = 0;
-      if (row < c.top) c.top = row;
-      if (row >= c.top + R) c.top = row - R + 1;
-      c.page = Math.floor(c.hi / cols);
+      const c = this.cand, per = Composer.GRID_PER_COL, V = Composer.GRID_COLS;
+      const col = Math.floor(c.hi / per);
+      if (c.left === undefined) c.left = 0;
+      if (col < c.left) c.left = col;
+      if (col >= c.left + V) c.left = col - V + 1;
     }
 
     handleGridKey(k, out) {
-      const c = this.cand, cols = this.opts.pageSize, last = c.list.length - 1;
-      const digit = /^(Digit|Numpad)([1-9])$/.exec(k.code);
+      const c = this.cand, per = Composer.GRID_PER_COL, last = c.list.length - 1;
+      const col = Math.floor(c.hi / per);
+      const digit = /^(Digit|Numpad)([0-9])$/.exec(k.code);
       if (digit && !k.shift) {
-        const item = c.list[Math.floor(c.hi / cols) * cols + Number(digit[2]) - 1];
+        const n = Number(digit[2]);
+        const item = n > 0 && n <= per && c.list[col * per + n - 1];
         if (item) this.selectCandidate(item);
         return out;
       }
-      const collapse = () => { c.expanded = false; c.top = undefined; c.page = Math.floor(c.hi / cols); };
       switch (k.code) {
-        case 'Escape': collapse(); return out;
+        case 'Escape': c.expanded = false; c.left = undefined; c.page = Math.floor(c.hi / this.opts.pageSize); return out;
         case 'Enter': case 'NumpadEnter': this.selectCandidate(c.list[c.hi]); return out;
-        case 'ArrowRight': c.hi = Math.min(last, c.hi + 1); break;
-        case 'ArrowLeft': c.hi = Math.max(0, c.hi - 1); break;
-        case 'ArrowDown': if (c.hi + cols <= last) c.hi += cols; else if (Math.floor(c.hi / cols) < Math.floor(last / cols)) c.hi = last; break;
-        case 'ArrowUp': if (c.hi < cols) { collapse(); return out; } c.hi -= cols; break;
-        case 'Space': case 'PageDown': c.hi = Math.min(last, c.hi + cols * Composer.GRID_ROWS); break;
-        case 'PageUp': c.hi = Math.max(0, c.hi - cols * Composer.GRID_ROWS); break;
+        case 'ArrowRight': if ((col + 1) * per <= last) c.hi = Math.min(last, c.hi + per); break;
+        case 'ArrowLeft': if (col > 0) c.hi -= per; break;
+        case 'ArrowDown': if (c.hi % per < per - 1 && c.hi < last) c.hi++; break;
+        case 'ArrowUp': if (c.hi % per > 0) c.hi--; break;
+        case 'Space': case 'PageDown': c.hi = Math.min(last, c.hi + per * Composer.GRID_COLS); break;
+        case 'PageUp': c.hi = Math.max(0, c.hi - per * Composer.GRID_COLS); break;
         default:
           this.cand = null;
           return this.handleKey(k);
@@ -1346,7 +1374,8 @@
     }
   }
 
-  Composer.GRID_ROWS = 6; // 攤開的候選字表一次顯示幾列
+  Composer.GRID_PER_COL = 9; // 攤開的候選字表：直的一行幾個
+  Composer.GRID_COLS = 11; // 一次顯示幾行
 
   // 有沒有只打聲母（簡拼）的音節
   const hasAbbr = (syls) => syls.some((s) => s.tone === null && isAbbr(s.body));

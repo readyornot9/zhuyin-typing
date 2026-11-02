@@ -268,17 +268,20 @@
     }
 
     // 回傳每句的 log 機率（含句尾）。所有句子的開頭整理成一棵樹：相同開頭只算一次，
-    // 同樣長度的前綴一起成批計算
+    // 同樣長度的前綴一起成批計算。
+    // 上一次算過的開頭會留著（this.memo）：打字是一個字一個字往後加，前面的開頭不用重算，每打一個字只要算新的部分
     score(texts) {
       const seqs = texts.map((t) => [...t].slice(0, this.ctx - 2));
       const states = new Map();
+      const memo = this.memo || new Map();
       const maxLen = Math.max(...seqs.map((c) => c.length));
       for (let n = 0; n <= maxLen; n++) {
         const todo = new Map();
         for (const c of seqs) {
           if (c.length < n) continue;
           const key = c.slice(0, n).join('');
-          if (!todo.has(key) && !states.has(key)) todo.set(key, c);
+          if (states.has(key) || todo.has(key)) continue;
+          if (memo.has(key)) states.set(key, memo.get(key)); else todo.set(key, c);
         }
         if (!todo.size) continue;
         const keys = [...todo.keys()];
@@ -286,6 +289,7 @@
         const toks = keys.map((k) => (n ? (this.vocab.get(todo.get(k)[n - 1]) || 1) : 0));
         this.stepBatch(prevs, toks).forEach((st, i) => states.set(keys[i], st));
       }
+      this.memo = states; // 只留這次用到的，記憶體不會一直長
       return seqs.map((chars) => {
         let lp = 0;
         for (let i = 0; i <= chars.length; i++) {
@@ -302,8 +306,9 @@
   // 太短的句子（少於 MIN_CHARS 個字）前後文不夠，神經網路容易誤判（ㄓㄉ：知道 → 直到），不複審
   NeuralLM.CHUNK = 32;
   // 前 12 名交給神經網路（中型模型 2026-10 評估：前 5 名權重 0.5 → 186/199；前 12 名權重 1（搜尋寬度 128、每格 16）→ 188/199、測試題 36 → 39）
-  NeuralLM.WEIGHT = 1;
-  NeuralLM.TOP = 12;
+  // 2026-10-30：改成前 24 名、權重 1.2（打到一半的準確率 92.5% → 93.1%，整句一樣全對；AI 重用算過的開頭，速度夠）
+  NeuralLM.WEIGHT = 1.2;
+  NeuralLM.TOP = 24;
   NeuralLM.BEAM = 128;
   NeuralLM.PER_STATE = 16;
   NeuralLM.MIN_CHARS = 3;

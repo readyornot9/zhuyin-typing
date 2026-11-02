@@ -84,7 +84,7 @@
 
   // ── 神經網路複審（在背景執行緒跑，nn-worker.js） ──
   const NN = { worker: null, ready: false, seq: 0, timer: 0, job: null, doneSig: '', fixes: 0, ms: 0 };
-  const NN_DELAY = 150; // 名單長度、權重等規則在 nn.js（NeuralLM.TOP／WEIGHT）
+  const NN_DELAY = 60; // 名單長度、權重等規則在 nn.js（NeuralLM.TOP／WEIGHT）
 
   function setNNStatus(text, on) {
     $('nnStatus').textContent = text;
@@ -329,24 +329,24 @@
     candBox.appendChild(foot);
   }
 
-  // 按 → 攤開的候選字表：高亮那一列標上 1～9
+  // 按 → 攤開的候選字表：直的一行 9 個，往右排；1～9 標在高亮那一行旁邊
   function renderCandGrid() {
     const c = composer.cand;
     const g = composer.candGrid();
     const grid = el('div', 'cgrid');
-    grid.style.gridTemplateColumns = `repeat(${g.cols}, auto)`;
+    grid.style.gridTemplateRows = `repeat(${Math.min(g.per, g.items.length)}, auto)`;
     g.items.forEach((item, k) => {
-      const i = g.top * g.cols + k;
-      const cell = el('div', 'item' + (i === c.hi ? ' on' : ''));
-      if (Math.floor(i / g.cols) === g.hiRow) cell.appendChild(el('span', 'n', String(i % g.cols + 1)));
+      const i = g.left * g.per + k;
+      const cell = el('div', 'item' + (i === c.hi ? ' on' : '') + (Math.floor(i / g.per) === g.hiCol ? ' cur' : ''));
+      cell.appendChild(el('span', 'n', Math.floor(i / g.per) === g.hiCol ? String(i % g.per + 1) : ''));
       cell.appendChild(el('span', 'w', item.w));
       cell.addEventListener('mousedown', (ev) => { ev.preventDefault(); composer.selectCandidate(item); render(); });
       grid.appendChild(cell);
     });
     candBox.appendChild(grid);
     const foot = el('div', 'foot');
-    foot.appendChild(el('span', null, `第 ${g.hiRow + 1} / ${g.rows} 列`));
-    foot.appendChild(el('span', null, '方向鍵移動 · 數字選這列 · Esc 收回'));
+    foot.appendChild(el('span', null, `第 ${g.hiCol + 1} / ${g.totalCols} 行`));
+    foot.appendChild(el('span', null, '← → 換行 · 數字選這行 · Esc 收回'));
     candBox.appendChild(foot);
   }
 
