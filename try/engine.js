@@ -26,7 +26,7 @@
 
   // 中文模式下的快速標點：Shift 是半形（跟英文鍵盤一樣），Ctrl 是全形中文標點
   const PUNCT = {
-    'Quote': '、', 'BracketLeft': '「', 'BracketRight': '」', 'Equal': '＝', 'Backslash': '＼',
+    'Quote': '、', 'BracketLeft': '「', 'BracketRight': '」', 'Equal': '=', 'Backslash': '\\',
     'Shift+Comma': '<', 'Shift+Period': '>', 'Shift+Slash': '?', 'Shift+Semicolon': ':', 'Shift+Quote': '"',
     'Shift+BracketLeft': '{', 'Shift+BracketRight': '}', 'Shift+Backslash': '|', 'Shift+Backquote': '~',
     'Shift+Digit1': '!', 'Shift+Digit2': '@', 'Shift+Digit3': '#', 'Shift+Digit4': '$', 'Shift+Digit5': '%',
@@ -996,7 +996,9 @@
         }
 
         if (punctOf(k)) {
-          this.typePunct(punctOf(k), out);
+          // 還沒打任何字時，不按 Ctrl/Shift 的 ' [ ] 是半形（打字中才是 、「」）
+          const half = !this.composing && !k.ctrl && !k.shift && EN_PLAIN[k.code];
+          this.typePunct(half || punctOf(k), out);
           out.handled = true;
           return out;
         }
