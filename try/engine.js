@@ -121,6 +121,12 @@
     return db === input.body && dt === input.tone;
   }
 
+  // 數字對應的國字讀音（組字區裡的數字用國字判斷前後文）
+  const NUMERALS = {};
+  [['0', 'ㄌㄧㄥ', 'ˊ', '零'], ['1', 'ㄧ', '', '一'], ['2', 'ㄦ', 'ˋ', '二'], ['3', 'ㄙㄢ', '', '三'], ['4', 'ㄙ', 'ˋ', '四'],
+    ['5', 'ㄨ', 'ˇ', '五'], ['6', 'ㄌㄧㄡ', 'ˋ', '六'], ['7', 'ㄑㄧ', '', '七'], ['8', 'ㄅㄚ', '', '八'], ['9', 'ㄐㄧㄡ', 'ˇ', '九']]
+    .forEach(([d, body, tone, numeral]) => { NUMERALS[d] = { body, tone, numeral }; });
+
   // ───────────────────────── 詞庫 ─────────────────────────
   class Dictionary {
     constructor(text) {
@@ -140,6 +146,36 @@
         push(this.byAbbr, syl.map((x) => x[0]).join(''), e);
       }
       // 資料已依分數排序，所以每個桶子裡也是由高到低
+    }
+
+    // 詞裡第二個字以後的輕聲（一個 ㄧ ㄍㄜ˙）：大家常照原本的聲調打（ㄍㄜˋ），也要配得到，稍微扣分
+    neutralMap() {
+      if (this.byNeutral) return this.byNeutral;
+      this.byNeutral = new Map();
+      for (const list of this.byReading.values()) for (const e of list) {
+        if (e.syl.length < 2 || !e.syl.slice(1).some((x) => x.endsWith('˙'))) continue;
+        let keys = [[e.syl[0]]];
+        for (const x of e.syl.slice(1)) {
+          const opts = x.endsWith('˙') ? ['', 'ˊ', 'ˇ', 'ˋ'].map((t) => x.slice(0, -1) + t) : [x];
+          keys = keys.flatMap((k) => opts.map((o) => k.concat(o)));
+          if (keys.length > 64) break;
+        }
+        const soft = Object.assign({}, e, { s: e.s - Dictionary.NEUTRAL_MISS });
+        for (const k of keys) if (k.length === e.syl.length) push(this.byNeutral, k.join(' '), soft);
+      }
+      return this.byNeutral;
+    }
+
+    // 很少見的單字（醟、砽）：最常見的讀音分數也低於 RARE_CHAR，大約只留最常用的六千字
+    isRareChar(w) {
+      if (!this.charBest) {
+        this.charBest = new Map();
+        for (const list of this.byReading.values()) for (const e of list) {
+          if (e.syl.length === 1 && !(this.charBest.get(e.w) > e.s)) this.charBest.set(e.w, e.s);
+        }
+      }
+      const b = this.charBest.get(w);
+      return b !== undefined && b < Dictionary.RARE_CHAR && !/[ㄅ-ㄩˊˇˋ˙]/.test(w);
     }
 
     // 這串注音是不是某個國語音的開頭（ㄐㄧ 是，ㄗㄧ 不是）
@@ -173,7 +209,10 @@
 
     lookup(syls) {
       if (syls.every((s) => s.tone !== null && !s.loose)) {
-        return this.byReading.get(syls.map(sylText).join(' ')) || [];
+        const key = syls.map(sylText).join(' ');
+        const exact = this.byReading.get(key) || [];
+        const soft = syls.length > 1 ? this.neutralMap().get(key) : null;
+        return soft ? exact.concat(soft.filter((e) => !exact.some((x) => x.w === e.w))) : exact;
       }
       const bucket = this.byAbbr.get(syls.map((s) => s.body[0]).join(''));
       if (!bucket) return [];
@@ -391,6 +430,10 @@
       const part = syls.slice(i, j);
       // 組字區裡的標點：只能單獨成一段，字就是標點本身
       if (part.some((x) => x.punct)) return j - i === 1 ? [{ w: part[0].body, r: part[0].body, syl: [part[0].body], s: 0, punct: true }] : [];
+      if (part.some((x) => x.digit)) {
+        const list = this.dict.lookup(part).filter((e) => [...e.w].every((ch, k) => !part[k].digit || ch === part[k].numeral));
+        return list.length || j - i > 1 ? list : [{ w: part[0].numeral, r: part[0].body, syl: [part[0].body], s: -6 }];
+      }
       let list = this.dict.lookup(part);
       const mine = this.user.phrasesOfLength(j - i).filter((e) => e.syl.every((d, k) => sylMatches(part[k], d)));
       if (mine.length) {
@@ -416,7 +459,28 @@
     // locks：[{ s, e, w }] 使用者手動選過的區段
     // only：只接受這句文字（用來替 AI 產生的句子算統計分數），沒有路徑就回傳空結果
     // 組字區裡的空白不切斷前後文：先拿掉空白整句判斷（「你要再 試試看」還是看得到後面的「試試看」），再把空白放回原位
+    // 組字區裡的數字：當成國字（1 → 一）一起判斷前後文，算完再換回數字（第1個 不會變成 的1個）
     convert(syls, opts) {
+      const isDigit = (x) => x.punct && /^[0-9]$/.test(x.body);
+      if (!syls.some(isDigit)) return this.convertSpaced(syls, opts);
+      const num = syls.map((x) => (isDigit(x) ? Object.assign({ digit: x.body }, NUMERALS[x.body]) : x));
+      const toNum = (w, s) => [...w].map((ch, k) => (num[s + k] && num[s + k].digit === ch ? num[s + k].numeral : ch)).join('');
+      const toDigit = (nd) => {
+        const chars = [...nd.w];
+        if (chars.length !== nd.e - nd.s) return nd;
+        return Object.assign({}, nd, { w: chars.map((ch, k) => (num[nd.s + k].digit && ch === num[nd.s + k].numeral ? num[nd.s + k].digit : ch)).join('') });
+      };
+      const sub = Object.assign({}, opts);
+      if (sub.only) sub.only = toNum(sub.only, 0);
+      if (sub.locks) sub.locks = sub.locks.map((L) => Object.assign({}, L, { w: toNum(L.w, L.s) }));
+      const r = this.convertSpaced(num, sub);
+      const nodes = r.nodes.map(toDigit);
+      const res = Object.assign({}, r, { nodes, text: nodes.map((x) => x.w).join('') });
+      if (r.nbest) res.nbest = r.nbest.map((c) => { const nd = c.nodes.map(toDigit); return Object.assign({}, c, { nodes: nd, text: nd.map((x) => x.w).join('') }); });
+      return res;
+    }
+
+    convertSpaced(syls, opts) {
       const isSpace = (x) => x.punct && x.body === ' ';
       if (!syls.some(isSpace)) return this.convertCore(syls, opts);
       opts = opts || {};
@@ -518,7 +582,15 @@
             for (const c of cands) {
               const across = c.punct || (path.last && path.last.punct);
               const ctx = useUser && !across ? this.user.contextBonus(path.last, c) : 0;
-              const lmb = this.lm && !c.fallback && !across && path.last ? this.lm.bonus(path.last.w, c.w, c.s, c.minor) : 0;
+              let lmb = 0;
+              if (this.lm && !c.fallback && path.last) {
+                if (!across) lmb = this.lm.bonus(path.last.w, c.w, c.s, c.minor);
+                else {
+                  // 英文夾在中文裡：當成「它」來看前後文（給register用 → 給它用）
+                  const a = this.standIn(path.last), b = this.standIn(c);
+                  if (a && b && !(path.last.punct && c.punct)) lmb = this.lm.bonus(a.w, b.w, b.s, c.punct ? 0 : c.minor);
+                }
+              }
               next.push({ score: path.score + c.base + ctx + lmb, last: c, nodes: path.nodes.concat([{ s: i, e: j, w: c.w, r: c.r, picked: !!c.picked, fallback: !!c.fallback }]) });
             }
           }
@@ -598,6 +670,16 @@
     }
 
     // 選字窗：游標在最後面時列出「結尾在這裡」的詞，否則列出「從游標開始」的詞，長的在前
+    standIn(node) {
+      if (!node.punct) return node;
+      if (!this.standIns) {
+        const find = (r, w) => (this.dict.byReading.get(r) || []).find((e) => e.w === w);
+        this.standIns = { latin: find('ㄊㄚ', '它') };
+      }
+      if (/^[A-Za-zＡ-Ｚａ-ｚ]+$/.test(node.w)) return this.standIns.latin;
+      return null;
+    }
+
     candidatesAt(syls, cursor) {
       const n = syls.length;
       const out = [];
@@ -618,7 +700,9 @@
           const k = s + ':' + e + ':' + x.w;
           if (seen.has(k)) continue;
           seen.add(k);
-          out.push({ s, e, w: x.w, r: x.r });
+          const item = { s, e, w: x.w, r: x.r };
+          if (e - s === 1 && this.dict.isRareChar(x.w)) item.rare = true;
+          out.push(item);
           if (out.length > 400) break;
         }
         if (out.length > 400) break;
@@ -1161,8 +1245,9 @@
       // ㄉ、ㄐ、ㄏ 這類不能單獨成音的就當成聲母縮寫，結束這個音但保留組字區讓你選字
       // （詞庫把注音符號本身也收成字，例如「ㄏ」，所以要排除掉）
       if (tone === '' && isInitialOnly(body) && !(this.engine.dict.byReading.get(body) || []).some((e) => e.w !== body)) tone = null;
-      // 空白鍵的一聲是「優先一聲」，其他聲調也可能（例如 ㄩ空白 也能配到「魚」）
-      const syl = tone === '' ? { body, tone, loose: true } : { body, tone };
+      // 空白鍵的一聲是「優先一聲」，其他聲調也可能（例如 ㄩ空白 也能配到「魚」）；
+      // 微軟打法聲調是自己按的，一聲就只配一聲（ㄒㄧㄢ空白 不會出現 現在）
+      const syl = tone === '' && !this.opts.strict ? { body, tone, loose: true } : { body, tone };
       if (this.isLiteral(body, tone, this.syls)) syl.lit = true;
       this.insertSyllable(syl);
       this.pending = '';
@@ -1235,15 +1320,40 @@
       this.mode = this.mode === 'zh' ? 'en' : 'zh';
     }
 
+    // 忘了切中文、用英文打出注音的按鍵（2284ru8 → ㄉㄚˋ ㄐㄧㄚ…）：在沒打字時用中文重打一次。
+    // 每個鍵都要拼得出音、而且至少一半的字有按聲調鍵，才算是打錯模式（真的英文很少這樣）；不像就還原、回傳 false
+    retypeAsZhuyin(keys) {
+      if (this.composing || !keys.length) return false;
+      const mode = this.mode;
+      this.mode = 'zh';
+      let ok = true;
+      for (const k of keys) {
+        const o = this.handleKey(k);
+        if (o.commit || o.beep || this.cand || this.symbol) { ok = false; break; }
+      }
+      this.flushPending();
+      const toned = this.syls.filter((x) => 'ˊˇˋ˙'.includes(x.tone)).length;
+      ok = ok && this.syls.length > 0 && toned > 0 && toned * 2 >= this.syls.length &&
+        !this.syls.some((x) => x.punct || x.lit) && !this.result.nodes.some((n) => n.fallback);
+      if (!ok) { this.reset(); this.mode = mode; }
+      return ok;
+    }
+
     // ── 選字窗 ──
     openCandidates() {
       if (!this.syls.length) return;
-      const list = this.engine.candidatesAt(this.syls, this.cursor);
+      let list = this.engine.candidatesAt(this.syls, this.cursor);
       if (!list.length) return;
       // 目前結果用的那個詞排第一個高亮，方便看出現在選的是什麼
       const cur = this.result.nodes.find((n) => list.some((c) => c.s === n.s && c.e === n.e));
-      const hi = cur ? Math.max(0, list.findIndex((c) => c.s === cur.s && c.e === cur.e && c.w === cur.w)) : 0;
-      this.cand = { list, page: Math.floor(hi / this.opts.pageSize), hi };
+      // 很少見的字（醟）不放在一般選字窗，按 → 全部展開才排在最後面
+      const more = list.filter((c) => c.rare && !(cur && c.s === cur.s && c.e === cur.e && c.w === cur.w));
+      if (more.length) list = list.filter((c) => !more.includes(c));
+      const at = cur ? list.findIndex((c) => c.s === cur.s && c.e === cur.e && c.w === cur.w) : -1;
+      if (at > 0) list.unshift(list.splice(at, 1)[0]);
+      // 注音本身固定在第一頁最後一個，被往後擠一格就移回來
+      if (at > 8 && list[9] && list[9].bpmf) list.splice(8, 0, list.splice(9, 1)[0]);
+      this.cand = { list, more, page: 0, hi: 0 };
     }
 
     candPage() {
@@ -1279,6 +1389,7 @@
         case 'Enter': case 'NumpadEnter': this.selectCandidate(c.list[c.hi]); break;
         case 'ArrowRight':
           // 按右鍵把全部候選字攤開成表格，不用一頁一頁翻
+          if (c.more.length) { c.list = c.list.concat(c.more); c.more = []; }
           if (c.list.length > ps) { c.expanded = true; this.scrollGrid(); }
           break;
         case 'ArrowDown': c.hi = Math.min(c.list.length - 1, c.hi + 1); c.page = Math.floor(c.hi / ps); break;
@@ -1376,12 +1487,16 @@
     }
   }
 
+  Dictionary.NEUTRAL_MISS = 0.5; // 詞裡的輕聲照原本聲調打時扣的分
+  Dictionary.RARE_CHAR = -16; // 單字分數低於這個就算少見字（約只留常用的六千字）
   Composer.GRID_PER_COL = 9; // 攤開的候選字表：直的一行幾個
   Composer.GRID_COLS = 11; // 一次顯示幾行
 
   // 有沒有只打聲母（簡拼）的音節
   const hasAbbr = (syls) => syls.some((s) => s.tone === null && isAbbr(s.body));
-  const api = { Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
+  // 英文模式打出來的字（retypeAsZhuyin 用來核對畫面上的字）
+  const typedText = (keys) => keys.map(enCharOf).join('');
+  const api = { typedText, Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
   root.ShunDa = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
