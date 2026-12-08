@@ -129,7 +129,9 @@
 
   // ───────────────────────── 詞庫 ─────────────────────────
   class Dictionary {
-    constructor(text) {
+    constructor(text, english) {
+      // 中文模式直接打英文用的英文字（dict.js 的 ZHUYIN_EN）
+      this.en = new Set(String(english !== undefined ? english : globalThis.ZHUYIN_EN || '').split(/\s+/).filter(Boolean));
       this.byReading = new Map();
       this.byAbbr = new Map();
       const best = new Map(); // 詞 → 最常見讀音的分數
@@ -164,6 +166,46 @@
         for (const k of keys) if (k.length === e.syl.length) push(this.byNeutral, k.join(' '), soft);
       }
       return this.byNeutral;
+    }
+
+    // 我的詞典的英文字：加進英文字表（old 是上次加的，先拿掉）
+    setMyEnglish(words, old) {
+      for (const w of old || []) if (!this.enBase || !this.enBase.has(w)) this.en.delete(w);
+      if (!this.enBase) this.enBase = new Set(this.en);
+      for (const w of words) this.en.add(w);
+      this.enPrefixes = null;
+    }
+
+    // 猜一個詞的注音：詞庫有這個詞就用它最常見的讀音，沒有就每個字用最常見的讀音
+    guessReading(w) {
+      if (!this.wordReading) {
+        this.wordReading = new Map();
+        for (const [r, list] of this.byReading) for (const e of list) {
+          const cur = this.wordReading.get(e.w);
+          if (!cur || cur.s < e.s) this.wordReading.set(e.w, { r, s: e.s });
+        }
+      }
+      const whole = this.wordReading.get(w);
+      if (whole) return whole.r;
+      const out = [];
+      for (const ch of w) {
+        const c = this.wordReading.get(ch);
+        if (!c) return '';
+        out.push(c.r);
+      }
+      return out.join(' ');
+    }
+
+    hasWord(w) { this.guessReading(''); return this.wordReading.has(w); }
+    wordScore(w) { this.guessReading(''); const e = this.wordReading.get(w); return e ? e.s : -99; }
+
+    // 是不是某個英文字的開頭（打 meeting 打到一半）
+    isEnglishPrefix(w) {
+      if (!this.enPrefixes) {
+        this.enPrefixes = new Set();
+        for (const x of this.en) for (let k = 1; k <= x.length; k++) this.enPrefixes.add(x.slice(0, k));
+      }
+      return this.enPrefixes.has(w);
     }
 
     // 很少見的單字（醟、砽）：最常見的讀音分數也低於 RARE_CHAR，大約只留最常用的六千字
@@ -233,7 +275,8 @@
   //   accepts：自動選的詞沒改就送出（前一個詞|注音|詞），下次同樣的前後文更優先；加分比手動選的小
   // 分兩層：base 是內建預設（擁有者訓練好、打包進網頁的），個人學習疊在上面。
   // 同一筆資料取兩層中比較大的次數，不相加，避免擁有者自己的紀錄被算兩次。
-  const KINDS = ['picks', 'left', 'right', 'usage', 'phrases', 'accepts'];
+  //   follows：同一句裡「哪個詞後面接了哪個詞」（前一個詞|注音|詞），Tab 預測用（像手機輸入法越用越準）
+  const KINDS = ['picks', 'left', 'right', 'usage', 'phrases', 'accepts', 'follows'];
 
   class UserModel {
     constructor(data, base) {
@@ -261,12 +304,14 @@
       this.right = data.right || {};
       this.usage = data.usage || {};
       this.accepts = data.accepts || {};
+      this.follows = data.follows || {};
       // 自己造的詞：手動選字後組出來的詞（例如「大家」＋「好」→「大家好」），key：注音|詞
       this.phrases = data.phrases || {};
+      if (!this.myWords) this.myWords = [];
       this.phraseIndex = null;
     }
 
-    toJSON() { return { v: 1, picks: this.picks, left: this.left, right: this.right, usage: this.usage, phrases: this.phrases, accepts: this.accepts }; }
+    toJSON() { return { v: 1, picks: this.picks, left: this.left, right: this.right, usage: this.usage, phrases: this.phrases, accepts: this.accepts, follows: this.follows }; }
 
     // 依音節數分組，查詢時只比對同長度的詞
     phrasesOfLength(n) {
@@ -280,13 +325,23 @@
           // 用過越多次分數越高；基本分約等於很常用的詞
           push(this.phraseIndex, syl.length, { w, r, syl, s: -6 + Math.min(3, Math.log1p(count)), user: true });
         }
+        // 我的詞典（使用者自己加的詞）：比詞庫裡同音的詞優先
+        for (const e of this.myWords) push(this.phraseIndex, e.syl.length, { w: e.w, r: e.r, syl: e.syl, s: -3, user: true, mine: true });
       }
       return this.phraseIndex.get(n) || [];
+    }
+
+    // 換上我的詞典的中文詞（[{ w, r }]，r 是注音、音節用空白分開）
+    setMyWords(list) {
+      this.myWords = list.map((e) => ({ w: e.w, r: e.r, syl: e.r.split(' ') }));
+      this.phraseIndex = null;
+      this.version = (this.version || 0) + 1;
     }
 
     addPhrase(r, w) {
       inc(this.phrases, r + '|' + w);
       this.phraseIndex = null;
+      this.version = (this.version || 0) + 1;
     }
 
     unigramBonus(e) {
@@ -316,6 +371,11 @@
 
     // nodes：這次送出的結果；picked：使用者手動選過的節點
     learn(nodes, leftWord) {
+      // 同一句裡相鄰的兩個中文詞（標點、英文、數字就斷開；不接上一句）
+      const zh = (x) => x && !x.fallback && /^[一-鿿]+$/.test(x.w);
+      nodes.forEach((n, i) => { if (i > 0 && zh(nodes[i - 1]) && zh(n)) inc(this.follows, nodes[i - 1].w + '|' + n.r + '|' + n.w); });
+      // 太多了就丟掉只出現過一次的（只留在這台電腦，但也不要無限長大）
+      if (Object.keys(this.follows).length > 30000) for (const k in this.follows) if (this.follows[k] < 2) delete this.follows[k];
       nodes.forEach((n, i) => {
         if (n.fallback) return;
         inc(this.usage, n.w);
@@ -349,6 +409,17 @@
 
     forget(kind, key) { delete this[kind][key]; if (kind === 'phrases') this.phraseIndex = null; }
     clear() { this.load(null); }
+
+    // 忘掉一個詞的所有學習紀錄（學到的詞、選過的字、前後文、接法）
+    forgetWord(w) {
+      const at = { picks: 1, left: 2, accepts: 2, follows: 2, right: 1, phrases: 1 };
+      for (const [kind, i] of Object.entries(at)) {
+        for (const k of Object.keys(this[kind])) if (k.split('|')[i] === w) delete this[kind][k];
+      }
+      delete this.usage[w];
+      this.phraseIndex = null;
+      this.version = (this.version || 0) + 1;
+    }
   }
 
   function inc(obj, k) { obj[k] = (obj[k] || 0) + 1; }
@@ -523,7 +594,8 @@
       if (only && only.length !== syls.length) return { nodes: [], text: '' };
       const locks = opts.locks || [];
       const useUser = opts.useUser !== false;
-      const left = opts.leftWord ? { w: opts.leftWord, r: '' } : null;
+      // 前面剛送出英文字（email）：跟組字區裡的英文一樣當成「東西」看前後文
+      const left = opts.leftWord ? { w: opts.leftWord, r: '', punct: /^[A-Za-z0-9]+$/.test(opts.leftWord) } : null;
       const n = syls.length;
       if (!n) return { nodes: [], text: '' };
 
@@ -586,7 +658,7 @@
               if (this.lm && !c.fallback && path.last) {
                 if (!across) lmb = this.lm.bonus(path.last.w, c.w, c.s, c.minor);
                 else {
-                  // 英文夾在中文裡：當成「它」來看前後文（給register用 → 給它用）
+                  // 英文夾在中文裡：當成「東西」來看前後文（寄email給你 → 寄東西給你）
                   const a = this.standIn(path.last), b = this.standIn(c);
                   if (a && b && !(path.last.punct && c.punct)) lmb = this.lm.bonus(a.w, b.w, b.s, c.punct ? 0 : c.minor);
                 }
@@ -670,11 +742,93 @@
     }
 
     // 選字窗：游標在最後面時列出「結尾在這裡」的詞，否則列出「從游標開始」的詞，長的在前
+    // ── Tab 預測：打了一個詞的前面幾個字，提示後面的字 ──
+    // 來源（越前面越優先）：我的詞典、學過兩次以上的詞、四個字以上的聊天常用語
+    predictIndex() {
+      const ver = this.user.version || 0;
+      if (this.pIndex && this.pIndexVer === ver) return this.pIndex;
+      const index = new Map();
+      const add = (w, r, rank, score) => {
+        const chars = [...w];
+        if (chars.length < 3 || chars.length !== r.split(' ').length) return;
+        for (let p = 2; p < chars.length; p++) {
+          const key = chars.slice(0, p).join('');
+          const list = index.get(key) || [];
+          if (list.some((x) => x.w === w)) continue;
+          list.push({ w, r, rank, score });
+          list.sort((a, b) => b.rank - a.rank || b.score - a.score);
+          if (list.length > Composer.MAX_PREDICT) list.pop();
+          index.set(key, list);
+        }
+      };
+      for (const e of this.user.myWords || []) add(e.w, e.r, 3, 0);
+      for (const k of new Set([...Object.keys(this.user.base.phrases), ...Object.keys(this.user.phrases)])) {
+        const n = this.user.count('phrases', k);
+        const [r, w] = k.split('|');
+        if (n >= 2) add(w, r, 2, n);
+      }
+      for (const list of this.dict.byReading.values()) for (const e of list) if (e.chat && [...e.w].length >= 4) add(e.w, e.r, 1, e.s);
+      this.pIndex = index;
+      this.pIndexVer = ver;
+      return index;
+    }
+
+    // 這個詞後面常接的詞（像手機輸入法打完一個詞跳出的那一排）：
+    // 先放你自己在這個詞後面選過、沒改過的詞，再放前後文統計裡最常接的詞；回傳 [{ w, r }]
+    nextWords(prev) {
+      const out = [], seen = new Set();
+      // 你自己在同一句裡接過的詞，接越多次越前面
+      const mine = new Map();
+      for (const src of [this.user.base.follows || {}, this.user.follows || {}]) {
+        for (const k in src) if (k.startsWith(prev + '|')) mine.set(k, Math.max(mine.get(k) || 0, src[k]));
+      }
+      for (const [k] of [...mine].sort((a, b) => b[1] - a[1])) {
+        const [, r, w] = k.split('|');
+        if (!seen.has(w)) { seen.add(w); out.push({ w, r }); }
+      }
+      const learned = new Map();
+      for (const kind of ['left', 'accepts']) {
+        for (const src of [this.user.base[kind], this.user[kind]]) {
+          for (const k in src) {
+            if (!k.startsWith(prev + '|')) continue;
+            const [, r, w] = k.split('|');
+            learned.set(r + '|' + w, (learned.get(r + '|' + w) || 0) + src[k]);
+          }
+        }
+      }
+      // 至少接過兩次才算（一次的常是句子跟句子之間的雜訊）
+      for (const [k, n] of [...learned].sort((a, b) => b[1] - a[1])) {
+        const [r, w] = k.split('|');
+        if (n < 2 || w === prev || w.startsWith(prev)) continue;
+        if (!seen.has(w)) { seen.add(w); out.push({ w, r }); }
+      }
+      if (!this.nextCache) this.nextCache = new Map();
+      let stat = this.nextCache.get(prev);
+      if (!stat) {
+        stat = [];
+        const e = this.lm && this.lm.entry(prev);
+        if (e) {
+          for (const [w] of [...e.next].sort((a, b) => b[1] - a[1])) {
+            if (stat.length >= 20) break;
+            if (!/^[一-鿿]+$/.test(w) || [...w].some((ch) => this.dict.isRareChar(ch))) continue;
+            // 統計切錯詞的（明治天皇 → 明天＋皇）：很少單獨用的字、跟前一個字又剛好組成別的詞，就不要
+            if ([...w].length === 1 && this.dict.wordScore(w) < -9 && this.dict.hasWord([...prev].slice(-1)[0] + w)) continue;
+            const r = this.dict.guessReading(w);
+            if (r) stat.push({ w, r });
+          }
+        }
+        if (this.nextCache.size > 500) this.nextCache.clear();
+        this.nextCache.set(prev, stat);
+      }
+      for (const x of stat) if (!seen.has(x.w)) { seen.add(x.w); out.push(x); }
+      return out;
+    }
+
     standIn(node) {
       if (!node.punct) return node;
       if (!this.standIns) {
         const find = (r, w) => (this.dict.byReading.get(r) || []).find((e) => e.w === w);
-        this.standIns = { latin: find('ㄊㄚ', '它') };
+        this.standIns = { latin: find('ㄉㄨㄥ ㄒㄧ˙', '東西') || find('ㄊㄚ', '它') };
       }
       if (/^[A-Za-zＡ-Ｚａ-ｚ]+$/.test(node.w)) return this.standIns.latin;
       return null;
@@ -706,6 +860,12 @@
           if (out.length > 400) break;
         }
         if (out.length > 400) break;
+      }
+      // 這個音也可能是英文（pm）：放在這個音第一個候選的後面
+      for (let s = 0; s < n; s++) {
+        if (!syls[s].en) continue;
+        const first = out.findIndex((c) => c.s === s && c.e === s + 1);
+        if (first >= 0) out.splice(first + 1, 0, { s, e: s + 1, w: syls[s].en, r: syls[s].en, en: true });
       }
       // 注音本身（ㄏㄠˇ）也能選：放在第一頁最後一個（第 9 個），候選少於 9 個就放最後
       const [zs] = spans[spans.length - 1];
@@ -994,6 +1154,8 @@
       this.syls = [];
       this.cursor = 0;
       this.pending = '';
+      this.enDone = '';
+      this.raw = ''; // 這個音按過的鍵（英文字母），用來認出直接打的英文（null＝對不上，不用）
       this.locks = [];
       this.cand = null; // { list, page, hi }
       this.symbol = null; // { cat, page }
@@ -1010,8 +1172,20 @@
     // 打注音本身：ㄏ空白 先顯示「ㄏ」，接著一個一個加空白（ㄠ空白、再按 3）會連成「ㄏㄠˇ」。
     // 整個組字區都是這種一個符號的音（lit）才這樣顯示；中間打了一般的字，就照平常組字
     symbolLock(syls, locks) {
-      if (locks.length || !syls.length || !syls.every((x) => x.lit)) return locks;
-      return syls.map((x, i) => ({ s: i, e: i + 1, w: sylText(x) }));
+      if (!syls.length) return locks;
+      if (syls.every((x) => x.lit)) return locks.length ? locks : syls.map((x, i) => ({ s: i, e: i + 1, w: sylText(x) }));
+      if (!this.opts.strict) return locks;
+      // 簡拼要好幾個連在一起（ㄋㄏ → 你好）；夾在完整注音中間、單獨一個的聲母就是注音符號本身（ㄊ ㄎㄞ ㄊㄡˊ → ㄊ開頭）
+      // 還在打的音不算（ㄉㄐ 打到一半先顯示字），選字窗還是可以選回「他」
+      const abbr = (x) => x && x.tone === null && isAbbr(x.body);
+      const extra = [];
+      syls.forEach((x, i) => {
+        if (x.pending || x.tone !== null || !isInitialOnly(x.body)) return;
+        if (abbr(syls[i - 1]) || abbr(syls[i + 1])) return;
+        if (locks.some((L) => L.s <= i && L.e > i)) return;
+        extra.push({ s: i, e: i + 1, w: x.body });
+      });
+      return extra.length ? locks.concat(extra) : locks;
     }
 
     // 這個剛打完的音要不要當成注音符號本身：第一個必須是不能單獨成音的聲母（ㄏ空白），之後只要前面都是，一個符號的音都算
@@ -1028,7 +1202,8 @@
       const at = this.cursor;
       const syls = this.syls.slice();
       const body = this.orderedPending();
-      syls.splice(at, 0, { body, tone: null, lit: this.isLiteral(body, null, this.syls) });
+      if (this.rawShown()) syls.splice(at, 0, { body: this.raw, tone: '', punct: true });
+      else syls.splice(at, 0, { body, tone: null, lit: this.isLiteral(body, null, this.syls), pending: true });
       const locks = this.locks.filter((L) => !(L.s < at && L.e > at)).map((L) => (L.s >= at ? { s: L.s + 1, e: L.e + 1, w: L.w } : L));
       const res = this.engine.convert(syls, { locks: this.symbolLock(syls, locks), leftWord: this.lastCommittedWord });
       return { nodes: res.nodes, cursor: at + 1, pendingIndex: at };
@@ -1036,17 +1211,135 @@
 
     orderedPending() { return [...this.pending].sort((a, b) => slotOf(a) - slotOf(b)).join(''); }
 
+    // ── Tab 預測 ──
+    // 游標在最後、沒有在打的音時，看結尾的 2～6 個字是不是某些詞的開頭（結尾越長越優先）；
+    // 回傳 [{ w: 整個詞, rest: 要補的字, r, p: 已經打的字數 }]，最多 MAX_PREDICT 個
+    predictions() {
+      if (this.mode !== 'zh' || this.pending || this.cand || this.symbol || this.cursor !== this.syls.length || this.syls.length < 2) return [];
+      const chars = [...this.result.text];
+      if (chars.length !== this.syls.length) return [];
+      const index = this.engine.predictIndex();
+      const out = [];
+      const push = (x) => { if (out.length < Composer.MAX_PREDICT && !out.some((y) => y.rest === x.rest)) out.push(x); };
+      // 1. 把詞補完（打「懂你」→ 注音）
+      for (let p = Math.min(6, chars.length); p >= 2; p--) {
+        if (this.syls.slice(-p).some((x) => x.punct)) continue;
+        for (const hit of index.get(chars.slice(-p).join('')) || []) {
+          push({ w: hit.w, rest: [...hit.w].slice(p).join(''), add: hit.r.split(' ').slice(p).join(' '), p });
+        }
+      }
+      // 2. 下一個詞（打「不好」→ 意思、看、說、用…）
+      const last = this.result.nodes[this.result.nodes.length - 1];
+      if (last && !this.syls[this.syls.length - 1].punct) {
+        for (const x of this.engine.nextWords(last.w)) push({ w: x.w, rest: x.w, add: x.r, p: 0 });
+      }
+      return out;
+    }
+
+    prediction() { return this.predictions()[0] || null; }
+
+    // 按 Tab：只有一個預測就直接補上；有好幾個就打開選字窗讓你選
+    tabPredict() {
+      const preds = this.predictions();
+      if (!preds.length) return false;
+      if (preds.length === 1) return this.acceptPrediction(preds[0]);
+      const n = this.syls.length;
+      const list = preds.map((pred) => ({ s: n - pred.p, e: n, w: pred.rest, r: pred.add, pred }));
+      this.cand = { list, more: [], page: 0, hi: 0, title: 'Tab 預測' };
+      return true;
+    }
+
+    // 把預測的字補進組字區，整個詞鎖起來
+    acceptPrediction(pred) {
+      pred = pred || this.prediction();
+      if (!pred) return false;
+      const add = pred.add.split(' ');
+      const start = this.syls.length - pred.p;
+      for (const x of add) {
+        const [body, tone] = splitTone(x);
+        this.insertSyllable({ body, tone });
+      }
+      // 補完的詞整個鎖起來；下一個詞只鎖補上的部分
+      this.locks = this.locks.filter((L) => L.e <= start);
+      this.locks.push({ s: start, e: start + pred.p + add.length, w: pred.w });
+      this.recompute();
+      return true;
+    }
+
+    // ── 中英混打：中文模式直接打英文字 ──
+    // 微軟打法一個音要按聲調或空白才結束，打 meeting 時有些鍵湊不出音會被擋掉或換掉（按過的鍵比注音多）。
+    // 按空白（或 Enter、標點）結束時，按過的鍵是英文字、而且注音拼不出字，就放英文；
+    // 注音也拼得出字（pm 也是 ㄩㄣ）就照注音，英文排進選字窗
+    englishWord() {
+      const w = this.raw;
+      if (!this.opts.strict || !w || w.length < 2) return '';
+      if (!this.engine.dict.en.has(w)) return this.unknownEnglish() ? w : '';
+      const body = this.orderedPending();
+      const typed = w.length > [...this.pending].length;
+      const hasWord = (this.engine.dict.byReading.get(body) || []).some((e) => e.w !== body);
+      // 前面緊接著數字或英文（3pm、iphone app）也當英文
+      const prev = this.syls[this.cursor - 1];
+      const afterLatin = prev && prev.punct && /^[0-9A-Za-z]$/.test(prev.body);
+      return typed || !hasWord || afterLatin ? w : '';
+    }
+
+    // 打到一半就顯示英文：有鍵被擋掉／換掉，而且按過的鍵是某個英文字的開頭
+    rawShown() {
+      const w = this.raw;
+      return !!(this.opts.strict && w && w.length > [...this.pending].length && (this.engine.dict.isEnglishPrefix(w) || this.unknownEnglish()));
+    }
+
+    // 單字表沒有的英文（tab）：三個字母以上、有母音，而且至少兩個鍵湊不出音被擋掉／換掉（打注音很少連錯兩次）
+    unknownEnglish() {
+      const w = this.raw;
+      return !!(w && w.length >= 3 && /[aeiouy]/.test(w) && w.length - [...this.pending].length >= 2);
+    }
+
+    // 組字區、選字窗顯示的「還在打的音」
+    pendingShown() { return this.rawShown() ? this.raw : this.orderedPending(); }
+
+    // 記下這次按的鍵；湊不出音被擋掉的鍵，如果是在打英文字就不要嗶
+    trackRaw(k, sym, fresh, out) {
+      if (slotOf(sym) === 3 || !this.pending) { this.raw = ''; return; }
+      if (fresh) this.raw = '';
+      const ch = /^Key[A-Z]$/.test(k.code) ? k.code.slice(3).toLowerCase() : null;
+      if (this.raw === null || !ch) { this.raw = null; return; }
+      this.raw += ch;
+      if (out.beep && this.engine.dict.isEnglishPrefix(this.raw)) delete out.beep;
+    }
+
+    // 把英文字放進組字區（一個字母一格，跟英文模式打的一樣）
+    insertEnglish(w) {
+      for (const ch of w) this.insertSyllable({ body: ch, tone: '', punct: true });
+      this.enDone = w;
+    }
+
+    // 中文模式打完一個英文字（我想email）：英文跟前面的字直接送出，不留在組字區（不用再按 Enter 消掉底線）
+    // 游標在句子中間（插進去的英文）就照舊留著
+    flushEnglish(out) {
+      const w = this.enDone;
+      this.enDone = '';
+      if (!w || this.pending || this.cand || this.symbol || this.cursor !== this.syls.length) return;
+      this.commitAll(out);
+      this.lastCommittedWord = w;
+    }
+
     // 回傳 { handled, commit }
     handleKey(k) {
+      const out = this.handleKeyInner(k);
+      this.flushEnglish(out);
+      return out;
+    }
+
+    handleKeyInner(k) {
       const out = { handled: false, commit: '' };
       const combo = (k.shift ? 'Shift+' : '') + k.code;
 
       if (k.ctrl || k.alt || k.meta) {
         if (k.ctrl && k.code === 'Space') { this.toggleMode(out); out.handled = true; }
-        else if (k.ctrl && !this.symbol && !this.cand && punctOf(k)) {
-          // Ctrl＋標點打全形符號，英文模式也可以（英文模式沒在打字就直接送出，不開組字區）
-          if (this.mode === 'en' && !this.composing) out.commit += punctOf(k);
-          else this.typePunct(punctOf(k), out);
+        else if (k.ctrl && !this.symbol && !this.cand && this.composing && punctOf(k)) {
+          // 打字中按 Ctrl＋標點打全形符號；沒在打字時不接，留給程式的快捷鍵（Ctrl＋/ 註解、Ctrl＋[ ] 縮排）
+          this.typePunct(punctOf(k), out);
           out.handled = true;
         }
         return out;
@@ -1074,7 +1367,20 @@
 
         const sym = !k.shift && KEYMAP[k.code];
         if (sym) {
+          // 英文字打完沒按空白就接著打注音（我想email給你）：按過的鍵已經是完整的英文字、
+          // 再接這個鍵就不可能是英文字了，英文字就到這裡，這個鍵開始下一個字
+          const ch = /^Key[A-Z]$/.test(k.code) ? k.code.slice(3).toLowerCase() : '';
+          if (this.pending && this.raw && this.engine.dict.en.has(this.raw) && this.englishWord() &&
+              (ch ? !this.engine.dict.isEnglishPrefix(this.raw + ch) : slotOf(sym) !== 3)) {
+            const w = this.raw;
+            this.pending = '';
+            this.raw = '';
+            this.insertEnglish(w);
+            this.flushEnglish(out);
+          }
+          const fresh = !this.pending;
           this.typeSymbol(sym, out);
+          this.trackRaw(k, sym, fresh, out);
           out.handled = true;
           return out;
         }
@@ -1113,7 +1419,8 @@
           if (!this.composing) break;
           out.handled = true;
           // 照注音的排法從後面刪（先打 ㄧㄠ 再打 ㄉ，顯示 ㄉㄧㄠ，刪的是 ㄠ）
-          if (this.pending) this.pending = this.orderedPending().slice(0, -1);
+          if (this.pending && this.rawShown()) this.replayRaw(this.raw.slice(0, -1));
+          else if (this.pending) { this.pending = this.orderedPending().slice(0, -1); this.raw = null; }
           else if (this.cursor > 0) this.removeSyllable(this.cursor - 1);
           break;
         case 'Delete':
@@ -1124,7 +1431,7 @@
         case 'Escape':
           if (!this.composing) break;
           out.handled = true;
-          if (this.pending) this.pending = '';
+          if (this.pending) { this.pending = ''; this.raw = ''; }
           else this.reset();
           break;
         case 'ArrowLeft':
@@ -1156,6 +1463,10 @@
         case 'ArrowUp':
           if (this.composing) out.handled = true;
           break;
+        case 'Tab':
+          // 有預測（灰字提示）就補上；沒有就跟其他按鍵一樣
+          if (!k.shift && this.tabPredict()) { out.handled = true; break; }
+          // falls through
         default:
           // 其他按鍵（例如 Tab）：先把組字區送出，再交給原本的行為
           if (this.composing && !k.shift && k.code !== 'ShiftLeft' && k.code !== 'ShiftRight') {
@@ -1227,6 +1538,7 @@
     }
 
     repairPrev(sym) {
+      if (this.replaying) return false;
       const prev = this.syls[this.cursor - 1];
       if (!prev || prev.punct || prev.tone === null) return false;
       const has = (body) => (this.engine.dict.byReading.get(body + prev.tone) || []).some((e) => e.w !== body + prev.tone);
@@ -1240,6 +1552,15 @@
 
     finishSyllable(tone) {
       if (!this.pending) return;
+      const en = tone === '' || tone === null ? this.englishWord() : '';
+      if (en) {
+        this.pending = '';
+        this.raw = '';
+        this.insertEnglish(en);
+        return;
+      }
+      const alt = tone === '' && this.raw && this.engine.dict.en.has(this.raw) ? this.raw : '';
+      this.raw = '';
       const body = this.orderedPending();
       // 只打聲母再按空白鍵：ㄓ、ㄗ 這類本身就是一個音的照一聲處理（知、資），
       // ㄉ、ㄐ、ㄏ 這類不能單獨成音的就當成聲母縮寫，結束這個音但保留組字區讓你選字
@@ -1249,11 +1570,23 @@
       // 微軟打法聲調是自己按的，一聲就只配一聲（ㄒㄧㄢ空白 不會出現 現在）
       const syl = tone === '' && !this.opts.strict ? { body, tone, loose: true } : { body, tone };
       if (this.isLiteral(body, tone, this.syls)) syl.lit = true;
+      if (alt) syl.en = alt; // 也可能是英文（pm）：選字窗裡列出來
       this.insertSyllable(syl);
       this.pending = '';
     }
 
     flushPending() { if (this.pending) this.finishSyllable(null); }
+
+    // 打英文打到一半按 Backspace：照剩下的鍵重打一次這個音
+    replayRaw(raw) {
+      this.pending = '';
+      this.replaying = true;
+      const codes = {};
+      for (const [code, sym] of Object.entries(KEYMAP)) if (/^Key/.test(code)) codes[code.slice(3).toLowerCase()] = sym;
+      for (const ch of raw) if (codes[ch]) this.typeSymbol(codes[ch], { commit: '' });
+      this.replaying = false;
+      this.raw = this.pending ? raw : '';
+    }
 
     insertSyllable(syl) {
       const at = this.cursor;
@@ -1321,8 +1654,9 @@
     }
 
     // 忘了切中文、用英文打出注音的按鍵（2284ru8 → ㄉㄚˋ ㄐㄧㄚ…）：在沒打字時用中文重打一次。
-    // 每個鍵都要拼得出音、而且至少一半的字有按聲調鍵，才算是打錯模式（真的英文很少這樣）；不像就還原、回傳 false
-    retypeAsZhuyin(keys) {
+    // 每個鍵都要拼得出音、至少兩個字、三分之一以上的字有按聲調鍵，才算是打錯模式（真的英文很少這樣）；不像就還原、回傳 false
+    // force：使用者自己要求（連按兩下 Shift），只要每個鍵都拼得出音就換，不看像不像
+    retypeAsZhuyin(keys, force) {
       if (this.composing || !keys.length) return false;
       const mode = this.mode;
       this.mode = 'zh';
@@ -1332,8 +1666,9 @@
         if (o.commit || o.beep || this.cand || this.symbol) { ok = false; break; }
       }
       this.flushPending();
-      const toned = this.syls.filter((x) => 'ˊˇˋ˙'.includes(x.tone)).length;
-      ok = ok && this.syls.length > 0 && toned > 0 && toned * 2 >= this.syls.length &&
+      // 有按聲調鍵（3 4 6 7）的字；空白鍵的一聲不算，英文字後面本來就常打空白（pp空白 不能變成「恩」）
+      const toned = this.syls.filter((x) => x.tone && 'ˊˇˋ˙'.includes(x.tone)).length;
+      ok = ok && this.syls.length > 0 && (force || (toned >= 2 && toned * 3 >= this.syls.length)) &&
         !this.syls.some((x) => x.punct || x.lit) && !this.result.nodes.some((n) => n.fallback);
       if (!ok) { this.reset(); this.mode = mode; }
       return ok;
@@ -1363,6 +1698,17 @@
     }
 
     selectCandidate(c) {
+      if (c.pred) { this.cand = null; this.acceptPrediction(c.pred); return; }
+      if (c.en) {
+        // 選了英文：把這個音換成英文字母
+        const extra = c.w.length - 1;
+        this.locks = this.locks.filter((L) => !(L.s < c.e && L.e > c.s)).map((L) => (L.s >= c.e ? { s: L.s + extra, e: L.e + extra, w: L.w } : L));
+        this.syls.splice(c.s, 1, ...[...c.w].map((ch) => ({ body: ch, tone: '', punct: true })));
+        if (this.cursor > c.s) this.cursor += extra;
+        this.cand = null;
+        this.recompute();
+        return;
+      }
       this.locks = this.locks.filter((L) => !(L.s < c.e && L.e > c.s));
       this.locks.push({ s: c.s, e: c.e, w: c.w });
       this.picksThisRound++;
@@ -1377,6 +1723,8 @@
       const ps = this.opts.pageSize;
       const c = this.cand;
       if (c.expanded) return this.handleGridKey(k, out);
+      // Tab 預測的清單：再按一次 Tab 選高亮的那個
+      if (k.code === 'Tab' && c.title === 'Tab 預測') { this.selectCandidate(c.list[c.hi]); return out; }
       const pages = Math.ceil(c.list.length / ps);
       const digit = /^(Digit|Numpad)([1-9])$/.exec(k.code);
       if (digit && !k.shift) {
@@ -1487,6 +1835,7 @@
     }
   }
 
+  Composer.MAX_PREDICT = 9; // Tab 預測最多列幾個（一頁）
   Dictionary.NEUTRAL_MISS = 0.5; // 詞裡的輕聲照原本聲調打時扣的分
   Dictionary.RARE_CHAR = -16; // 單字分數低於這個就算少見字（約只留常用的六千字）
   Composer.GRID_PER_COL = 9; // 攤開的候選字表：直的一行幾個
@@ -1494,9 +1843,30 @@
 
   // 有沒有只打聲母（簡拼）的音節
   const hasAbbr = (syls) => syls.some((s) => s.tone === null && isAbbr(s.body));
+  // 我的詞典（my-words.txt）：一行一個詞，# 後面是說明。
+  //   懂你注音                 → 中文詞，注音自動猜（每個字用最常見的讀音）
+  //   重慶 ㄔㄨㄥˊ ㄑㄧㄥˋ        → 破音字猜錯時，自己在後面寫注音（一聲不用寫）
+  //   kubernetes               → 英文字：中文模式直接打得出來
+  // 回傳 { zh: [{ w, r }], en: [字], bad: [看不懂的行] }
+  function parseMyWords(text, dict) {
+    const zh = [], en = [], bad = [];
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const line = raw.replace(/#.*/, '').trim();
+      if (!line) continue;
+      if (/^[A-Za-z][A-Za-z0-9.+-]*$/.test(line)) { en.push(line.toLowerCase()); continue; }
+      const m = /^(\S+)(?:\s+([ㄅ-ㄩˊˇˋ˙\s]+))?$/.exec(line);
+      if (!m || /[A-Za-z0-9]/.test(m[1])) { bad.push(raw); continue; }
+      const w = m[1];
+      const r = m[2] ? m[2].trim().split(/\s+/).join(' ') : dict.guessReading(w);
+      if (!r || r.split(' ').length !== [...w].length) { bad.push(raw); continue; }
+      zh.push({ w, r });
+    }
+    return { zh, en, bad };
+  }
+
   // 英文模式打出來的字（retypeAsZhuyin 用來核對畫面上的字）
   const typedText = (keys) => keys.map(enCharOf).join('');
-  const api = { typedText, Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
+  const api = { parseMyWords, typedText, Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
   root.ShunDa = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

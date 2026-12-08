@@ -334,6 +334,8 @@
   // 兩邊各自算整句機率，照 REV_MIX 的比例平均
   NeuralLM.REV_MIX = 0.5;
   NeuralLM.both = (fwd, rev, texts) => {
+    // 模型沒學過英文字母：夾在中文裡的英文、數字當成「東西」「一」來看（寄email給你 → 寄東西給你）
+    texts = texts.map((t) => t.replace(/[A-Za-z]+/g, '東西').replace(/[0-9]+/g, '一'));
     const f = fwd.score(texts);
     if (!rev || !texts.length) return f;
     const b = rev.score(texts.map((t) => [...t].reverse().join('')));

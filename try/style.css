@@ -202,3 +202,7 @@ h1 { font-size: 20px; margin: 0; }
 .plast .pwarn { margin-top: 6px; color: var(--warn-text); background: var(--warn-bg); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
 .ptitle { margin: 4px 0; font-size: 13px; color: var(--muted); }
 .btns button:disabled { opacity: .5; cursor: default; }
+.mywords { width: 100%; min-height: 120px; box-sizing: border-box; font: inherit; padding: 8px; border: 1px solid var(--surface-2); border-radius: 8px; background: var(--surface); color: var(--text); }
+.comp .ghost { color: var(--muted); opacity: .7; }
+.comp .ghostkey { margin-left: 6px; padding: 0 5px; border: 1px solid var(--muted); border-radius: 4px; font-size: 11px; color: var(--muted); vertical-align: 2px; }
+.comp .ghostmore { margin-left: 6px; font-size: 12px; color: var(--muted); }

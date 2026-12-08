@@ -116,6 +116,10 @@
         <div>你是擁有者：把目前的學習紀錄（含預設）和自訂測試題設為<b>所有人的預設</b>。上傳後跟 Claude 說「更新預設」，下一版就會內建。</div>
         <div class="acts"><button id="seedBtn" class="primary">設為所有人的預設</button><span id="seedStatus" class="rd"></span></div>
       </div>
+      <h4 class="ptitle">我的詞典</h4>
+      <p class="note">一行一個詞：公司用語、人名、流行語直接寫（注音自動猜）；破音字猜錯就在後面寫注音（重慶 ㄔㄨㄥˊ ㄑㄧㄥˋ）；英文字寫了之後中文模式直接打得出來。Windows 版在開始功能表「懂你注音 我的詞典」。</p>
+      <textarea id="myWords" class="mywords" spellcheck="false" placeholder="懂你注音&#10;重慶 ㄔㄨㄥˊ ㄑㄧㄥˋ&#10;kubernetes"></textarea>
+      <div class="acts"><button id="myWordsSave" class="primary">儲存詞典</button><span id="myWordsStatus" class="rd"></span></div>
       <div class="btns">
         <button id="exportBtn">匯出</button>
         <button id="importBtn">匯入</button>
@@ -156,10 +160,13 @@
       <h3>中英與符號</h3>
       <dl>
         <dt>切換中英</dt><dd>單按一下 Shift，或 Ctrl＋空白鍵</dd>
-        <dt>忘了切中文</dt><dd>用英文打出注音的按鍵（284ru8 cl3），接著單按一下 Shift 切回中文，剛打的那串就會換成中文（大家好）、可以繼續選字；不要的話按 Esc 還原</dd>
+        <dt>Tab 預測</dt><dd>像手機輸入法：打完一個詞，旁邊會列出接下來可能打的字（不好 → 意思 看 了 用 說…；Windows 版在游標旁的小框）。按 Tab 打開清單，用數字選，或再按一次 Tab 選第一個；不要就繼續打。先列把詞補完的（我的詞典、你常用的詞、聊天短語），再列下一個詞：你自己在同一句裡接過的詞排最前面（越用越準，只存在你的電腦），再來是統計</dd>
+        <dt>管理詞庫</dt><dd>Windows 版：開始功能表「懂你注音 詞庫管理」。我的詞典可以新增、點兩下修改、搜尋、「批次新增」一次貼上很多詞（可以從 Excel 複製一欄），也能「匯出 Excel」用 Excel 大量修改後再「匯入 Excel」（合併或整份取代）。另有學到的詞（忘掉學錯的、匯出）、匯入的詞庫（加入別人分享的 Excel 或文字檔）。網頁版在「學習」分頁</dd>
+        <dt>中英混打</dt><dd>不用切英文，直接在中文模式打英文字再按空白：這個 app 很棒、明天 meeting、寄 email 給你。注音也拼得出字的（pm 也是 ㄩㄣ）照注音，英文排在選字窗第二個</dd>
+        <dt>忘了切中文</dt><dd>用英文打出注音的按鍵（284ru8 cl3），接著單按一下 Shift 切回中文，剛打的那串看起來像注音就會換成中文（大家好）、可以繼續選字；沒換的話（例如只有一個字 ji3）連按兩下 Shift 強迫換。不要的話按 Esc 還原。打了大寫字母的字（App）一定當英文</dd>
         <dt>密碼欄位</dt><dd>Windows 版：密碼、Email、網址、電話、數字這類欄位自動打英文</dd>
         <dt>大寫英文</dt><dd>Shift＋字母，不用切換</dd>
-        <dt>中文標點</dt><dd>按住 Ctrl：Ctrl＋, . / ; ' 是 ，。？：、（全形；在 ` 符號面板），Ctrl＋[ ] 是『』，Ctrl＋1 9 0 是 ！（），Ctrl＋6 是 …，Ctrl＋- 是 ——</dd>
+        <dt>中文標點</dt><dd>打字中按住 Ctrl（沒在打字時 Ctrl＋/ 這類是程式的快捷鍵，輸入法不接）：Ctrl＋, . / ; ' 是 ，。？：、（全形；在 ` 符號面板），Ctrl＋[ ] 是『』，Ctrl＋1 9 0 是 ！（），Ctrl＋6 是 …，Ctrl＋- 是 ——</dd>
         <dt>不用按鍵</dt><dd>打字中 ' 是「、」，[ ] 是「」；還沒打任何字時是半形 ' [ ]</dd>
         <dt>半形符號</dt><dd>按住 Shift：跟英文鍵盤一樣，! @ # ( ) &lt; &gt; ? : " { } | ~ 等等，還沒打字時不用按 Shift 的 ' [ ] 、還有 = \ 也是半形；沒在打注音時直接送出、不加底線（其他全形符號在 ` 符號面板）</dd>
         <dt>符號面板</dt><dd>` 鍵打開，Tab 換類別，數字選</dd>

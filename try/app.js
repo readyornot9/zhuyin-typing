@@ -16,7 +16,7 @@
     saveTimer = setTimeout(() => {
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify({
-          user: user.toJSON(), stats: composer.stats, customTests, mode: composer.mode, strict: composer.opts.strict,
+          user: user.toJSON(), stats: composer.stats, customTests, mode: composer.mode, strict: composer.opts.strict, myWords,
         }));
       } catch (e) { /* 私密視窗等情況存不了，不影響使用 */ }
     }, 300);
@@ -32,6 +32,25 @@
   if (stored.stats) Object.assign(composer.stats, stored.stats);
   if (stored.mode === 'en') composer.mode = 'en';
   let customTests = Array.isArray(stored.customTests) ? stored.customTests : [];
+
+  // ── 我的詞典 ──
+  let myWords = typeof stored.myWords === 'string' ? stored.myWords : '';
+  let myEnglish = [];
+  function applyMyWords() {
+    const r = S.parseMyWords(myWords, dict);
+    user.setMyWords(r.zh);
+    dict.setMyEnglish(r.en, myEnglish);
+    myEnglish = r.en;
+    return r;
+  }
+  applyMyWords();
+  $('myWords').value = myWords;
+  $('myWordsSave').addEventListener('click', () => {
+    myWords = $('myWords').value;
+    const r = applyMyWords();
+    save();
+    $('myWordsStatus').textContent = `已儲存：中文 ${r.zh.length} 個、英文 ${r.en.length} 個` + (r.bad.length ? `；看不懂：${r.bad.slice(0, 3).join('、')}` : '');
+  });
   $('loading').hidden = true;
 
   // ── 打字 ──
@@ -129,7 +148,7 @@
   function rerankNow(done) {
     clearTimeout(NN.timer);
     const sig = signature();
-    const r = engine.convert(composer.syls, { locks: composer.locks, leftWord: composer.lastCommittedWord, nbest: NeuralLM.TOP, beam: NeuralLM.BEAM, perState: NeuralLM.PER_STATE });
+    const r = engine.convert(composer.syls, { locks: composer.symbolLock(composer.syls, composer.locks), leftWord: composer.lastCommittedWord, nbest: NeuralLM.TOP, beam: NeuralLM.BEAM, perState: NeuralLM.PER_STATE });
     if (!NeuralLM.shouldRerank(r.nbest)) {
       NN.doneSig = sig;
       if (done) done();
@@ -139,7 +158,7 @@
     const list = r.nbest;
     // 只打聲母時，另外讓 AI 一個字一個字自己寫句子（詞庫拼不出口語句時靠這個，例如 ㄨㄒㄗㄧㄕㄐ → 我現在要睡覺）
     const gen = S.hasAbbr(composer.syls);
-    const syls = composer.syls.slice(), opts = { locks: composer.locks.slice(), leftWord: composer.lastCommittedWord };
+    const syls = composer.syls.slice(), opts = { locks: composer.symbolLock(composer.syls, composer.locks).slice(), leftWord: composer.lastCommittedWord };
     NN.job = { id, sig, nbest: list, syls, opts, done, timeout: done ? setTimeout(() => finishRerank({ id, timeout: true }), gen ? 1500 : 800) : 0 };
     NN.worker.postMessage({ id, texts: list.map((c) => c.text), choices: gen ? engine.charChoices(syls, opts.locks) : null });
   }
@@ -299,12 +318,19 @@
         if (i === pendingIndex) {
           // 還在打的音：顯示猜到的字，上方小字標出目前打的注音
           span.classList.add('typing');
-          span.dataset.bpmf = composer.orderedPending();
+          span.dataset.bpmf = composer.pendingShown();
         }
         seg.appendChild(span);
       }
     }
     if (cursor >= total) putCaret();
+    // Tab 預測：游標後面用灰字顯示要補的字
+    const preds = composer.predictions();
+    if (preds.length) {
+      comp.appendChild(el('span', 'ghost', preds[0].rest));
+      comp.appendChild(el('span', 'ghostkey', 'Tab'));
+      if (preds.length > 1) comp.appendChild(el('span', 'ghostmore', preds.slice(1, 7).map((p) => p.rest).join('  ')));
+    }
   }
 
   function renderCandidates() {
@@ -502,6 +528,7 @@
       { kind: 'picks', title: '選過的字詞', fmt: (k) => { const [r, w] = k.split('|'); return [w, r]; } },
       { kind: 'left', title: '前面接什麼時選這個', fmt: (k) => { const [p, r, w] = k.split('|'); return [p + ' ＋ ' + w, r]; } },
       { kind: 'right', title: '後面接什麼時選這個', fmt: (k) => { const [r, w, n] = k.split('|'); return [w + ' ＋ ' + n, r]; } },
+      { kind: 'follows', title: '常接的詞（Tab 預測用）', fmt: (k) => { const [p, r, w] = k.split('|'); return [p + ' → ' + w, r]; } },
       { kind: 'usage', title: '常用詞', fmt: (k) => [k, ''] },
     ];
     let any = false;
