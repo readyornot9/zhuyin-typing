@@ -18,5 +18,18 @@ service cloud.firestore {
       allow read: if true;
       allow create: if validScore();
     }
+    // 瀏覽和下載次數：任何人都能看；只能各加 1，不能改成別的數字、不能刪
+    function bumpOk(field, before) {
+      let after = request.resource.data.get(field, 0);
+      return after is int && (after == before || after == before + 1);
+    }
+    match /stats/{id} {
+      allow read: if true;
+      allow create: if (id == 'total' || id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && request.resource.data.keys().hasOnly(['views', 'downloads'])
+        && bumpOk('views', 0) && bumpOk('downloads', 0);
+      allow update: if request.resource.data.keys().hasOnly(['views', 'downloads'])
+        && bumpOk('views', resource.data.get('views', 0)) && bumpOk('downloads', resource.data.get('downloads', 0));
+    }
   }
 }
