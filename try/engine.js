@@ -53,6 +53,8 @@
     return PUNCT[(k.ctrl ? 'Ctrl+' : k.shift ? 'Shift+' : '') + k.code];
   }
 
+  const MODIFIER_CODES = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'CapsLock'];
+
   const SYMBOLS = [
     { name: '標點', items: '，。、；：？！…—「」『』（）《》〈〉【】〔〕‧·～＿／＼｜'.split('') },
     { name: '數學', items: '＋－×÷＝≠≒≦≧＜＞±√∞∴∵∠⊥∩∪∫％‰°℃'.split('') },
@@ -1146,6 +1148,7 @@
       this.opts = Object.assign({ autoCommitAt: 24, pageSize: 9 }, opts || {});
       this.mode = 'zh';
       this.lastCommittedWord = '';
+      this.justTyped = false; // 上一個鍵剛送出字（打完字緊接著按 Ctrl＋, 還是全形逗號）
       this.stats = { chars: 0, picks: 0, commits: 0, cleanCommits: 0 };
       this.reset();
     }
@@ -1328,7 +1331,13 @@
     handleKey(k) {
       const out = this.handleKeyInner(k);
       this.flushEnglish(out);
+      if (!MODIFIER_CODES.includes(k.code)) this.justTyped = !!out.commit && this.mode === 'zh';
       return out;
+    }
+
+    // Ctrl＋標點要不要打全形符號：打字中，或剛送出字緊接著按（Ctrl＋/ 例外，留給程式註解）
+    ctrlPunctTyping(k) {
+      return this.composing || (this.justTyped && this.mode === 'zh' && k.code !== 'Slash');
     }
 
     handleKeyInner(k) {
@@ -1337,8 +1346,8 @@
 
       if (k.ctrl || k.alt || k.meta) {
         if (k.ctrl && k.code === 'Space') { this.toggleMode(out); out.handled = true; }
-        else if (k.ctrl && !this.symbol && !this.cand && this.composing && punctOf(k)) {
-          // 打字中按 Ctrl＋標點打全形符號；沒在打字時不接，留給程式的快捷鍵（Ctrl＋/ 註解、Ctrl＋[ ] 縮排）
+        else if (k.ctrl && !this.symbol && !this.cand && this.ctrlPunctTyping(k) && punctOf(k)) {
+          // 打字中（或剛打完字）按 Ctrl＋標點打全形符號；其他時候不接，留給程式的快捷鍵（Ctrl＋/ 註解、Ctrl＋[ ] 縮排）
           this.typePunct(punctOf(k), out);
           out.handled = true;
         }
@@ -1651,6 +1660,7 @@
       this.cand = null;
       this.symbol = null;
       this.mode = this.mode === 'zh' ? 'en' : 'zh';
+      this.justTyped = false;
     }
 
     // 忘了切中文、用英文打出注音的按鍵（2284ru8 → ㄉㄚˋ ㄐㄧㄚ…）：在沒打字時用中文重打一次。
