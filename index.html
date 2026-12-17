@@ -131,6 +131,12 @@ header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content:
 .board-list li { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .board-list li::before { counter-increment: n; content: counter(n); font-family: var(--num); color: var(--muted); text-align: right; }
 .board-list li:nth-child(-n+3)::before { color: var(--accent); font-weight: 600; }
+.board-list.plain li { grid-template-columns: 4.5em minmax(0, 1fr) auto auto; }
+.board-list.plain li::before { content: none; }
+.lb .dayNav { display: flex; align-items: center; gap: 6px; margin: 8px 0; font-size: 14px; }
+.lb .dayNav button { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 2px 10px; color: var(--ink, inherit); }
+.lb .dayNav button:disabled { opacity: .35; }
+.lb .dayNav input { border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; background: transparent; color: inherit; font: inherit; }
 .board-list li.me { color: var(--accent); font-weight: 700; }
 .board-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-list .sp, .board-list .ac { font-family: var(--num); font-variant-numeric: tabular-nums; }
@@ -227,10 +233,12 @@ footer a { color: var(--accent); font-weight: 700; }
       <div class="head">
         <h3>排行榜</h3>
         <div class="tabs" role="group" aria-label="排行榜">
-          <button id="lbDaily" aria-pressed="true">今天的每日挑戰</button>
+          <button id="lbDaily" aria-pressed="true">每日挑戰</button>
+          <button id="lbHall" aria-pressed="false">歷史冠軍</button>
           <button id="lbMinute" aria-pressed="false">一分鐘測速（歷來）</button>
         </div>
       </div>
+      <div class="dayNav" id="dayNav"><button id="dayPrev" aria-label="前一天">‹</button><input type="date" id="dayPick"><button id="dayNext" aria-label="後一天">›</button><button id="dayToday">回到今天</button></div>
       <ol class="board-list" id="lbList"></ol>
       <p class="empty" id="lbEmpty">載入中…</p>
     </section>
@@ -284,7 +292,7 @@ footer a { color: var(--accent); font-weight: 700; }
     </details>
     <details>
       <summary>確認下載的檔案沒被改過</summary>
-      <p class="small">版本 0.4.1，SHA-256：<code style="word-break:break-all">318ED66ADFE547C9F21584E9DD4DF34D4A87D1AD0272106347545D5782D72AA3</code></p>
+      <p class="small">版本 0.4.1，SHA-256：<code style="word-break:break-all">800A2A16B29BE0A1178E9A85FB860B31296E529EC2EE5E77970890EC2A5985E6</code></p>
       <p class="small">在 PowerShell 執行 <code>Get-FileHash DongNiZhuyin.msi</code>，算出來的跟上面一樣才是我們發布的檔案。只從這個網站或 GitHub 下載。</p>
     </details>
   </section>
@@ -532,7 +540,9 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
   // ── 排行榜（有設定 Firebase 才開；只上傳暱稱、速度、正確率，打的內容不會上傳） ──
   const FB = window.FIREBASE_CONFIG;
   const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
-  let fb = null, lbMode = 'daily', uploaded = false, lastUpload = null;
+  let fb = null, lbMode = 'daily', lbDay = null, uploaded = false, lastUpload = null;
+  const HALL_DAYS = 30;
+  const shiftDay = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
   async function initBoard() {
     if (!FB) return;
     $('lbPanel').hidden = false;
@@ -545,31 +555,63 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
       countVisit();
     } catch (e) { $('lbEmpty').textContent = '排行榜暫時連不上，成績還是會記在你的瀏覽器。'; }
   }
-  const colFor = (m) => (m === 'daily' ? fb.f.collection(fb.db, 'daily', taipeiDate(), 'scores') : fb.f.collection(fb.db, 'minute'));
+  const colFor = (m, day) => (m === 'daily' ? fb.f.collection(fb.db, 'daily', day || taipeiDate(), 'scores') : fb.f.collection(fb.db, 'minute'));
+  function syncDayNav() {
+    const today = taipeiDate();
+    const day = lbDay || today;
+    $('dayNav').hidden = lbMode !== 'daily';
+    $('dayPick').max = today; $('dayPick').value = day;
+    $('dayNext').disabled = day >= today;
+    $('dayToday').disabled = day >= today;
+    for (const [m, id] of [['daily', 'lbDaily'], ['hall', 'lbHall'], ['minute', 'lbMinute']]) $(id).setAttribute('aria-pressed', String(m === lbMode));
+  }
+  function addRow(list, lead, x, me) {
+    const li = el('li', me ? 'me' : null);
+    if (lead) li.appendChild(el('span', 'dt', lead));
+    li.appendChild(el('span', 'nm', String(x.name || '').slice(0, 12)));
+    li.appendChild(el('span', 'sp', `${x.speed} 字／分`));
+    li.appendChild(el('span', 'ac', `${x.acc}%`));
+    list.appendChild(li);
+  }
+  let lbSeq = 0;
   async function loadBoard() {
     if (!fb) return;
-    const list = $('lbList');
+    const list = $('lbList'), seq = ++lbSeq;
+    syncDayNav();
+    list.classList.toggle('plain', lbMode === 'hall');
     try {
-      const snap = await fb.f.getDocs(fb.f.query(colFor(lbMode), fb.f.orderBy('speed', 'desc'), fb.f.limit(20)));
+      if (lbMode === 'hall') {
+        // 最近 30 天每天的第一名（每天只查 1 筆）
+        const today = taipeiDate();
+        const days = Array.from({ length: HALL_DAYS }, (_, i) => shiftDay(today, -i));
+        const snaps = await Promise.all(days.map((d) => fb.f.getDocs(fb.f.query(colFor('daily', d), fb.f.orderBy('speed', 'desc'), fb.f.limit(1))).catch(() => null)));
+        if (seq !== lbSeq) return;
+        list.replaceChildren();
+        let n = 0;
+        snaps.forEach((sn, i) => { if (sn && !sn.empty) { n++; addRow(list, days[i].slice(5).replace('-', '/'), sn.docs[0].data(), false); } });
+        $('lbEmpty').hidden = n > 0;
+        $('lbEmpty').textContent = `最近 ${HALL_DAYS} 天還沒有人上榜。`;
+        return;
+      }
+      const day = lbDay || taipeiDate();
+      const snap = await fb.f.getDocs(fb.f.query(colFor(lbMode, day), fb.f.orderBy('speed', 'desc'), fb.f.limit(20)));
+      if (seq !== lbSeq) return;
       list.replaceChildren();
-      snap.forEach((d) => {
-        const x = d.data();
-        const li = el('li', lastUpload && lastUpload.id === d.id ? 'me' : null);
-        li.appendChild(el('span', 'nm', String(x.name || '').slice(0, 12)));
-        li.appendChild(el('span', 'sp', `${x.speed} 字／分`));
-        li.appendChild(el('span', 'ac', `${x.acc}%`));
-        list.appendChild(li);
-      });
+      snap.forEach((d) => addRow(list, null, d.data(), lastUpload && lastUpload.id === d.id));
       $('lbEmpty').hidden = !snap.empty;
-      $('lbEmpty').textContent = lbMode === 'daily' ? '今天還沒有人上榜，打完每日挑戰來搶第一。' : '還沒有人上榜。';
+      $('lbEmpty').textContent = lbMode === 'daily' ? (day === taipeiDate() ? '今天還沒有人上榜，打完每日挑戰來搶第一。' : `${day} 沒有人上榜。`) : '還沒有人上榜。';
     } catch (e) { $('lbEmpty').hidden = false; $('lbEmpty').textContent = '排行榜暫時連不上，請稍後重新整理。'; }
   }
-  for (const [m, id] of [['daily', 'lbDaily'], ['minute', 'lbMinute']]) $(id).addEventListener('click', () => {
+  for (const [m, id] of [['daily', 'lbDaily'], ['hall', 'lbHall'], ['minute', 'lbMinute']]) $(id).addEventListener('click', () => {
     lbMode = m;
-    $('lbDaily').setAttribute('aria-pressed', String(m === 'daily'));
-    $('lbMinute').setAttribute('aria-pressed', String(m === 'minute'));
+    if (m === 'daily') lbDay = null;
     loadBoard();
   });
+  const goDay = (d) => { const t = taipeiDate(); lbDay = d >= t ? null : d; loadBoard(); };
+  $('dayPrev').addEventListener('click', () => goDay(shiftDay(lbDay || taipeiDate(), -1)));
+  $('dayNext').addEventListener('click', () => goDay(shiftDay(lbDay || taipeiDate(), 1)));
+  $('dayToday').addEventListener('click', () => goDay(taipeiDate()));
+  $('dayPick').addEventListener('change', (e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) goDay(e.target.value); });
   function showUpload(t) {
     uploaded = false;
     const can = fb && (mode === 'daily' || mode === 'minute') && t.speed >= 1 && t.speed <= 200;
@@ -591,9 +633,7 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
       uploaded = true;
       lastUpload = { id: ref.id };
       $('upMsg').textContent = '已上榜';
-      lbMode = mode;
-      $('lbDaily').setAttribute('aria-pressed', String(mode === 'daily'));
-      $('lbMinute').setAttribute('aria-pressed', String(mode === 'minute'));
+      lbMode = mode; lbDay = null;
       loadBoard();
     } catch (e) { $('upBtn').disabled = false; $('upMsg').textContent = '上傳失敗，請再試一次'; }
   });
