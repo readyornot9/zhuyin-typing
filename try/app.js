@@ -16,7 +16,7 @@
     saveTimer = setTimeout(() => {
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify({
-          user: user.toJSON(), stats: composer.stats, customTests, mode: composer.mode, strict: composer.opts.strict, myWords,
+          user: user.toJSON(), stats: composer.stats, daily: composer.daily, customTests, mode: composer.mode, strict: composer.opts.strict, myWords,
         }));
       } catch (e) { /* 私密視窗等情況存不了，不影響使用 */ }
     }, 300);
@@ -30,6 +30,7 @@
   const engine = new S.Engine(dict, user, lm);
   const composer = new S.Composer(engine, { strict: stored.strict !== false });
   if (stored.stats) Object.assign(composer.stats, stored.stats);
+  if (stored.daily) composer.daily = stored.daily;
   if (stored.mode === 'en') composer.mode = 'en';
   let customTests = Array.isArray(stored.customTests) ? stored.customTests : [];
 
@@ -94,6 +95,12 @@
 
   function doKey(key) {
     const res = composer.handleKey(key);
+    // 反悔重選：剛送出的那段從文字框拿掉、回到組字區（游標前面對不上就不動）
+    if (res.replace) {
+      const s = ta.selectionStart;
+      if (ta.selectionEnd === s && ta.value.slice(0, s).endsWith(res.replace)) { ta.setRangeText('', s - res.replace.length, s, 'end'); ta.dispatchEvent(new Event('input')); }
+      else composer.reset();
+    }
     if (res.beep) beep();
     if (res.commit) afterCommit(res.commit);
     render();
@@ -423,6 +430,9 @@
     add(st.chars ? (st.picks / st.chars * 100).toFixed(1) + '%' : '—', '每百字要選幾次');
     add(st.commits ? Math.round(st.cleanCommits / st.commits * 100) + '%' : '—', '整句一次就對');
     add(String(NN.fixes), 'AI 複審幫你改字');
+    const wk = composer.weeklyReport().week;
+    add(String(wk.chars), '這 7 天打了幾個字');
+    add(String(wk.reopen), '這 7 天反悔重選'); // Windows 版的完整週報在詞庫管理「打字週報」
     const r = el('button', 'stat reset', '歸零');
     r.addEventListener('click', () => { Object.assign(composer.stats, { chars: 0, picks: 0, commits: 0, cleanCommits: 0 }); renderStats(); save(); ta.focus(); });
     box.appendChild(r);

@@ -53,6 +53,62 @@
     return PUNCT[(k.ctrl ? 'Ctrl+' : k.shift ? 'Shift+' : '') + k.code];
   }
 
+  // ── 日期、數字轉換（選字窗裡的額外選項） ──
+  const DAY_WORDS = { '今天': 0, '明天': 1, '後天': 2, '昨天': -1, '前天': -2 };
+  const WEEK = '日一二三四五六';
+  const pad2 = (n) => String(n).padStart(2, '0');
+  function dateChoices(offset, now) {
+    const d = new Date(now || Date.now());
+    d.setDate(d.getDate() + offset);
+    const y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate(), w = WEEK[d.getDay()];
+    return [`${y}/${pad2(m)}/${pad2(day)}`, `${y}-${pad2(m)}-${pad2(day)}`, `民國${y - 1911}年${m}月${day}日`, `${y - 1911}/${pad2(m)}/${pad2(day)}`,
+      `${m}月${day}日（${w}）`, `${m}/${day}（${w}）`];
+  }
+  function timeChoices(now) {
+    const d = new Date(now || Date.now());
+    const h = d.getHours(), mi = pad2(d.getMinutes());
+    const h12 = h % 12 || 12, part = h < 6 ? '凌晨' : h < 12 ? '上午' : h < 13 ? '中午' : h < 18 ? '下午' : '晚上';
+    return [`${pad2(h)}:${mi}`, `${part}${h12}:${mi}`, `${part}${h12}點${Number(mi) ? Number(mi) + '分' : ''}`];
+  }
+  // 阿拉伯數字 → 國字：upper＝大寫（壹貳參，報帳、支票用）
+  function chineseNumber(str, upper) {
+    const D = upper ? '零壹貳參肆伍陸柒捌玖' : '〇一二三四五六七八九';
+    const U = upper ? ['', '拾', '佰', '仟'] : ['', '十', '百', '千'];
+    const BIG = ['', '萬', '億', '兆'];
+    const n = str.replace(/^0+(?=\d)/, '');
+    if (n === '0') return upper ? '零' : '零';
+    const groups = [];
+    for (let i = n.length; i > 0; i -= 4) groups.unshift(n.slice(Math.max(0, i - 4), i));
+    let out = '', zero = false;
+    groups.forEach((g, gi) => {
+      const big = BIG[groups.length - 1 - gi];
+      let part = '';
+      const digits = g.padStart(4, '0');
+      zero = false; // 上一組結尾的 0 不用唸（十萬五千，不是十萬零五千）
+      for (let k = 0; k < 4; k++) {
+        const v = Number(digits[k]);
+        if (!v) { if (part || out) zero = true; continue; }
+        if (zero) { part += upper ? '零' : '零'; zero = false; }
+        part += D[v] + U[3 - k];
+      }
+      if (part) out += part + big;
+      else if (out) zero = true;
+    });
+    // 一十二 → 十二（小寫才省略）
+    if (!upper) out = out.replace(/^一十/, '十');
+    return out;
+  }
+  function numberChoices(str) {
+    if (!/^[0-9]{1,16}$/.test(str) || (str.length > 1 && str[0] === '0')) return [];
+    const out = [];
+    const v = Number(str);
+    if (str.length === 4 && v >= 1912 && v <= 2200) out.push(`民國${v - 1911}年`);
+    out.push(chineseNumber(str, true), chineseNumber(str, false));
+    if (str.length >= 4) out.push(str.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+    out.push('NT$' + str.replace(/\B(?=(\d{3})+(?!\d))/g, ','), '新台幣' + chineseNumber(str, true) + '元整');
+    return [...new Set(out)].filter((x) => x !== str);
+  }
+
   const MODIFIER_CODES = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'CapsLock'];
 
   const SYMBOLS = [
@@ -869,10 +925,38 @@
         const first = out.findIndex((c) => c.s === s && c.e === s + 1);
         if (first >= 0) out.splice(first + 1, 0, { s, e: s + 1, w: syls[s].en, r: syls[s].en, en: true });
       }
+      // 今天、明天、現在：在那個詞後面加上日期、時間的寫法（選了就換成那串字）
+      for (const [s, e] of spans) {
+        const first = out.findIndex((c) => c.s === s && c.e === e);
+        if (first < 0 || syls.slice(s, e).some((x) => x.tone === null && isAbbr(x.body))) continue;
+        const words = new Set(out.filter((c) => c.s === s && c.e === e).map((c) => c.w));
+        const extra = [];
+        for (const [w, off] of Object.entries(DAY_WORDS)) if (words.has(w)) extra.push(...dateChoices(off));
+        if (words.has('現在')) extra.push(...timeChoices());
+        if (words.has('今年')) { const y = new Date().getFullYear(); extra.push(`${y}年`, `民國${y - 1911}年`); }
+        if (extra.length) out.splice(first + 1, 0, ...extra.map((w) => ({ s, e, w, r: w, lit: true })));
+      }
+      // 一串數字（12500）：國字大寫、小寫、千分位、民國年
+      if (cursor >= n || syls[cursor].punct) {
+        let ds = cursor >= n ? n : cursor, de = ds;
+        if (cursor >= n) while (ds > 0 && syls[ds - 1].punct && /^[0-9]$/.test(syls[ds - 1].body)) ds--;
+        else while (de < n && syls[de].punct && /^[0-9]$/.test(syls[de].body)) de++;
+        if (cursor >= n) de = n;
+        if (de > ds) {
+          const digits = syls.slice(ds, de).map((x) => x.body).join('');
+          const extra = numberChoices(digits).map((w) => ({ s: ds, e: de, w, r: w, lit: true }));
+          const add = [{ s: ds, e: de, w: digits, r: digits }, ...extra];
+          const keys = new Set(add.map((c) => c.s + ':' + c.e + ':' + c.w));
+          // 只取其中幾位數的（12500 的「0」）也拿掉，選字窗只留整串的寫法
+          for (let i = out.length - 1; i >= 0; i--) if (keys.has(out[i].s + ':' + out[i].e + ':' + out[i].w) || (out[i].s >= ds && out[i].e <= de)) out.splice(i, 1);
+          out.unshift(...add);
+          for (const c of add) seen.add(c.s + ':' + c.e + ':' + c.w);
+        }
+      }
       // 注音本身（ㄏㄠˇ）也能選：放在第一頁最後一個（第 9 個），候選少於 9 個就放最後
       const [zs] = spans[spans.length - 1];
       const zw = sylText(syls[zs]);
-      if (!seen.has(zs + ':' + (zs + 1) + ':' + zw)) out.splice(Math.min(out.length, 8), 0, { s: zs, e: zs + 1, w: zw, r: zw, bpmf: true });
+      if (!syls[zs].punct && !seen.has(zs + ':' + (zs + 1) + ':' + zw)) out.splice(Math.min(out.length, 8), 0, { s: zs, e: zs + 1, w: zw, r: zw, bpmf: true });
       return out;
     }
   }
@@ -1149,7 +1233,9 @@
       this.mode = 'zh';
       this.lastCommittedWord = '';
       this.justTyped = false; // 上一個鍵剛送出字（打完字緊接著按 Ctrl＋, 還是全形逗號）
+      this.lastCommit = null; // 剛送出的那段（反悔重選：緊接著按 ↓ 叫回組字區）
       this.stats = { chars: 0, picks: 0, commits: 0, cleanCommits: 0 };
+      this.daily = {}; // 打字週報：每天的統計（只存在這台電腦）
       this.reset();
     }
 
@@ -1164,6 +1250,45 @@
       this.symbol = null; // { cat, page }
       this.picksThisRound = 0;
       this.result = { nodes: [], text: '' };
+      this.reopened = ''; // 反悔叫回來的原文：按 Esc 原封不動放回去
+    }
+
+    // ── 打字週報：每天記幾個數字和常打的詞，只留最近 60 天 ──
+    track(field, n) {
+      const d = new Date();
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      let day = this.daily[key];
+      if (!day) {
+        day = this.daily[key] = { chars: 0, commits: 0, clean: 0, picks: 0, ai: 0, reopen: 0, rescue: 0, words: {} };
+        const keys = Object.keys(this.daily).sort();
+        while (keys.length > 60) delete this.daily[keys.shift()];
+      }
+      if (field === 'word') {
+        day.words[n] = (day.words[n] || 0) + 1;
+        const ws = Object.keys(day.words);
+        if (ws.length > 400) for (const w of ws) if (day.words[w] < 2) delete day.words[w];
+      } else day[field] = (day[field] || 0) + (n == null ? 1 : n);
+    }
+
+    // 最近 7 天跟再前 7 天比較
+    weeklyReport(now) {
+      const base = new Date(now || Date.now());
+      const keyOf = (back) => { const d = new Date(base); d.setDate(d.getDate() - back); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+      const sum = (from, to) => {
+        const t = { chars: 0, commits: 0, clean: 0, picks: 0, ai: 0, reopen: 0, rescue: 0, days: 0, words: {}, best: null };
+        for (let b = from; b < to; b++) {
+          const k = keyOf(b), d = this.daily[k];
+          if (!d || !d.chars) continue;
+          t.days++;
+          for (const f of ['chars', 'commits', 'clean', 'picks', 'ai', 'reopen', 'rescue']) t[f] += d[f] || 0;
+          for (const [w, c] of Object.entries(d.words || {})) t.words[w] = (t.words[w] || 0) + c;
+          if (!t.best || d.chars > t.best.chars) t.best = { day: k, chars: d.chars };
+        }
+        t.top = Object.entries(t.words).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([w, c]) => ({ w, c }));
+        delete t.words;
+        return t;
+      };
+      return { week: sum(0, 7), last: sum(7, 14) };
     }
 
     get composing() { return this.syls.length > 0 || this.pending.length > 0; }
@@ -1329,15 +1454,49 @@
 
     // 回傳 { handled, commit }
     handleKey(k) {
+      this.lcKept = false;
       const out = this.handleKeyInner(k);
       this.flushEnglish(out);
-      if (!MODIFIER_CODES.includes(k.code)) this.justTyped = !!out.commit && this.mode === 'zh';
+      if (!MODIFIER_CODES.includes(k.code)) {
+        this.justTyped = !!out.commit && this.mode === 'zh';
+        if (!this.lcKept) this.lastCommit = null; // 中間按了別的鍵，就不能反悔了
+      }
       return out;
+    }
+
+    // 緊接著按 ↓ 能不能把剛送出的那段叫回來
+    canReopen() { return this.mode === 'zh' && !this.composing && !this.cand && !this.symbol && !!this.lastCommit; }
+
+    // 反悔重選：剛送出的那段放回組字區（外殼照 out.replace 把畫面上那段換回有底線的組字區）
+    reopenLast(out) {
+      const lc = this.lastCommit;
+      this.lastCommit = null;
+      this.syls = lc.syls.map((x) => Object.assign({}, x));
+      this.locks = lc.locks.map((L) => Object.assign({}, L));
+      this.cursor = this.syls.length;
+      this.lastCommittedWord = lc.leftWord;
+      this.recompute();
+      this.reopened = lc.text;
+      out.replace = lc.text;
+      out.handled = true;
+      this.track('reopen');
+      // 剛打的是一串數字（12500）：直接打開選字窗，裡面有 壹萬貳仟伍佰、12,500 這些寫法
+      if (this.syls.every((x) => x.punct && /^[0-9]$/.test(x.body))) this.openCandidates();
+    }
+
+    // 沒在打字時直接送出的數字（數字鍵盤）：連續的記成一段，之後也能按 ↓ 叫回來換寫法
+    notePlainDigit(p, out) {
+      if (!/^[0-9]$/.test(p)) return;
+      const lc = this.lastCommit && this.lastCommit.plain ? this.lastCommit : { plain: true, syls: [], locks: [], text: '', leftWord: this.lastCommittedWord };
+      lc.syls.push({ body: p, tone: '', punct: true });
+      lc.text += p;
+      this.lastCommit = lc;
+      this.lcKept = true;
     }
 
     // Ctrl＋標點要不要打全形符號：打字中，或剛送出字緊接著按（Ctrl＋/ 例外，留給程式註解）
     ctrlPunctTyping(k) {
-      return this.composing || (this.justTyped && this.mode === 'zh' && k.code !== 'Slash');
+      return this.composing || (this.mode === 'zh' && (k.code === 'Comma' || k.code === 'Period' || k.code === 'Quote')) || (this.justTyped && this.mode === 'zh' && k.code !== 'Slash');
     }
 
     handleKeyInner(k) {
@@ -1441,6 +1600,7 @@
           if (!this.composing) break;
           out.handled = true;
           if (this.pending) { this.pending = ''; this.raw = ''; }
+          else if (this.reopened) { out.commit += this.reopened; this.reset(); } // 反悔叫回來又不改：原文放回去
           else this.reset();
           break;
         case 'ArrowLeft':
@@ -1464,7 +1624,7 @@
           out.handled = true; this.flushPending(); this.cursor = this.syls.length;
           break;
         case 'ArrowDown':
-          if (!this.composing) break;
+          if (!this.composing) { if (this.canReopen() && !k.shift) this.reopenLast(out); break; }
           out.handled = true;
           this.flushPending();
           this.openCandidates();
@@ -1488,7 +1648,7 @@
     // 標點：放進組字區（跟微軟注音一樣有底線，前面的字之後還能選），按 Enter 才送出
     // 沒在打字時打半形符號（Shift＋數字的 !@#、大寫英文、數字鍵盤）不開組字區，直接送出
     typePunct(p, out) {
-      if (!this.composing && /^[\x21-\x7e]$/.test(p)) { out.commit += p; return; }
+      if (!this.composing && /^[\x21-\x7e]$/.test(p)) { out.commit += p; if (this.mode === 'zh') this.notePlainDigit(p, out); return; }
       this.flushPending();
       this.insertSyllable({ body: p, tone: '', punct: true });
       this.maybeAutoCommit(out);
@@ -1640,9 +1800,17 @@
       this.countStats(this.syls.length, this.picksThisRound, true);
       this.lastSubmission = { reading: formatReading(this.syls), text: res.text, picks: this.picksThisRound };
       out.commit += res.text;
+      // 週報：送出幾個字、一次就對幾次、常打的詞（兩個字以上的中文詞）
+      this.track('chars', this.syls.filter((x) => !x.punct).length);
+      this.track('commits');
+      if (!this.picksThisRound) this.track('clean');
+      for (const nd of learnable) if (/^[一-鿿]{2,}$/.test(nd.w)) this.track('word', nd.w);
+      const lc = { syls: this.syls.map((x) => Object.assign({}, x)), locks: this.locks.map((L) => Object.assign({}, L)), text: res.text, leftWord: this.lastCommittedWord };
       const last = res.nodes[res.nodes.length - 1];
       this.lastCommittedWord = last ? last.w : '';
       this.reset();
+      this.lastCommit = lc;
+      this.lcKept = true;
     }
 
     countStats(chars, picks, isRound) {
@@ -1661,6 +1829,7 @@
       this.symbol = null;
       this.mode = this.mode === 'zh' ? 'en' : 'zh';
       this.justTyped = false;
+      this.lastCommit = null;
     }
 
     // 忘了切中文、用英文打出注音的按鍵（2284ru8 → ㄉㄚˋ ㄐㄧㄚ…）：在沒打字時用中文重打一次。
@@ -1709,6 +1878,17 @@
 
     selectCandidate(c) {
       if (c.pred) { this.cand = null; this.acceptPrediction(c.pred); return; }
+      if (c.lit) {
+        // 選了日期、數字的寫法：那幾個音換成這串字（當符號放著，不會被學成詞）
+        const extra = [...c.w].length - (c.e - c.s);
+        this.locks = this.locks.filter((L) => !(L.s < c.e && L.e > c.s)).map((L) => (L.s >= c.e ? { s: L.s + extra, e: L.e + extra, w: L.w } : L));
+        this.syls.splice(c.s, c.e - c.s, ...[...c.w].map((ch) => ({ body: ch, tone: '', punct: true })));
+        if (this.cursor > c.s) this.cursor = Math.max(c.s, this.cursor + extra);
+        if (this.cursor > this.syls.length) this.cursor = this.syls.length;
+        this.cand = null;
+        this.recompute();
+        return;
+      }
       if (c.en) {
         // 選了英文：把這個音換成英文字母
         const extra = c.w.length - 1;
@@ -1723,6 +1903,7 @@
       this.locks.push({ s: c.s, e: c.e, w: c.w });
       this.picksThisRound++;
       this.stats.picks++;
+      this.track('picks');
       this.cand = null;
       if (this.cursor < this.syls.length) this.cursor = c.e;
       this.recompute();
@@ -1876,7 +2057,7 @@
 
   // 英文模式打出來的字（retypeAsZhuyin 用來核對畫面上的字）
   const typedText = (keys) => keys.map(enCharOf).join('');
-  const api = { parseMyWords, typedText, Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
+  const api = { chineseNumber, numberChoices, dateChoices, parseMyWords, typedText, Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
   root.ShunDa = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
