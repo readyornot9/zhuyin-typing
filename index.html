@@ -511,6 +511,9 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
   function autoSubmit() {
     if (composing || ended) return;
     const t = queue[pos];
+    // 打出來的英數字比題目多：大概是忘了切中文（5j/ m6z…），不要自動跳句，讓人打完按 Shift 換回中文（或按 Enter 直接送出）
+    const latin = (s) => (s.match(/[A-Za-z0-9]/g) || []).length;
+    if (t && latin(input.value) > latin(t)) return;
     if (t && norm(input.value).length >= norm(t).length) submit();
   }
 
