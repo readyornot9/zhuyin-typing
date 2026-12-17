@@ -1847,7 +1847,7 @@
       this.flushPending();
       // 有按聲調鍵（3 4 6 7）的字；空白鍵的一聲不算，英文字後面本來就常打空白（pp空白 不能變成「恩」）
       const toned = this.syls.filter((x) => x.tone && 'ˊˇˋ˙'.includes(x.tone)).length;
-      ok = ok && this.syls.length > 0 && (force || (toned >= 2 && toned * 3 >= this.syls.length)) &&
+      ok = ok && this.syls.length > 0 && (force || (toned >= 2 && toned * 3 >= this.syls.length) || (toned === 0 && this.syls.length >= 2 && this.syls.every((x) => x.tone === '' && x.body.length >= 3))) &&
         !this.syls.some((x) => x.punct || x.lit) && !this.result.nodes.some((n) => n.fallback);
       if (!ok) { this.reset(); this.mode = mode; }
       return ok;
