@@ -164,6 +164,10 @@ header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content:
 .keys td { border-top: 1px solid var(--line); padding: 5px 8px; vertical-align: top; }
 .keys td:first-child { white-space: nowrap; font-weight: 700; color: var(--ink); width: 1%; }
 .product h4 { margin: 14px 0 2px; font-size: 15px; color: var(--ink); }
+.trybar { display: flex; gap: 10px; align-items: center; text-decoration: none; color: var(--ink); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 14px; font-size: 14px; line-height: 1.5; }
+.trybar[hidden] { display: none; }
+.trybar .new { flex: none; background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 12px; border-radius: 6px; padding: 2px 8px; }
+.trybar:hover { filter: brightness(.97); }
 .product ol { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 4px; }
 footer { color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
 footer p { margin: 0; }
@@ -186,6 +190,11 @@ footer a { color: var(--accent); font-weight: 700; }
       <button id="mFree" aria-pressed="false">自由練習</button>
     </div>
   </header>
+
+  <a class="trybar" id="tryBar" href="try/" hidden>
+    <span class="new">新</span>
+    <span class="txt"><b>懂你注音 0.5.0 新增符號視窗</b>：表情、顏文字、全形鍵盤、剪貼簿，按 Ctrl＋` 就跳出來。不用安裝，點這裡先在網頁上試用 →</span>
+  </a>
 
   <section class="board" id="board">
     <div class="meta">
@@ -807,7 +816,7 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
   $('dlBtn').addEventListener('click', () => { if (fb) bump('downloads').then(showStats, () => {}); });
 
   initBoard();
-  if (FB) { $('supportLink').hidden = false; $('product').hidden = false; }  // 支持頁、試用和下載只在 GitHub Pages 版才有
+  if (FB) { $('supportLink').hidden = false; $('product').hidden = false; $('tryBar').hidden = false; }  // 支持頁、試用和下載只在 GitHub Pages 版才有
   $('poolSize').textContent = SENTENCES.length.toLocaleString('zh-TW');
   newRound();
   renderHist();
