@@ -160,6 +160,10 @@ header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content:
 .changelog dd { margin: 2px 0 0; }
 .changelog ul { margin: 2px 0; padding-left: 20px; }
 .product summary { cursor: pointer; color: var(--ink); }
+.keys { border-collapse: collapse; width: 100%; margin: 4px 0 10px; font-size: 14px; }
+.keys td { border-top: 1px solid var(--line); padding: 5px 8px; vertical-align: top; }
+.keys td:first-child { white-space: nowrap; font-weight: 700; color: var(--ink); width: 1%; }
+.product h4 { margin: 14px 0 2px; font-size: 15px; color: var(--ink); }
 .product ol { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 4px; }
 footer { color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
 footer p { margin: 0; }
@@ -264,8 +268,122 @@ footer a { color: var(--accent); font-weight: 700; }
       </ol>
     </details>
     <details>
+      <summary>裝好之後，怎麼開始打字？（新手 5 分鐘上手）</summary>
+      <p class="small">接著上面的安裝步驟。先認識三個名詞：<b>組字區</b>＝你正在打、還沒送出的那串字（字底下有一條底線）；<b>選字窗</b>＝打字時出現在字旁邊的小清單，讓你換字；<b>符號視窗</b>＝專門放符號、表情、顏文字的小視窗。</p>
+      <ol>
+        <li><b>先確認是中文模式。</b>隨便打開一個可以打字的地方（記事本、Word、LINE、Teams 都可以），用 Win＋空白鍵切到「懂你注音」。單按一下 Shift 可以在「中文」和「英文」之間切換；覺得打出來都是英文字母，就是在英文模式，按一下 Shift 就好。</li>
+        <li><b>用注音打字。</b>鍵盤排列跟微軟注音（大千）一樣。例如打「你好」：按 ㄋㄧˇ（鍵盤上的 s u 3），再按 ㄏㄠˇ（c l 3）。一聲不用按符號，直接按<b>空白鍵</b>。</li>
+        <li><b>一個字打完，字會先出現在組字區（有底線）。</b>繼續往下打，整句話打完再送出就好，不用每個字都停下來。</li>
+        <li><b>字不對怎麼辦？</b>按 <b>↓</b> 打開選字窗，按旁邊的數字（1～9）選你要的字，或用滑鼠點。懂你注音會記住你選過的字，下次在同樣的句子就會自動選對。</li>
+        <li><b>打完了，按 Enter 送出。</b>直接打標點符號（，。？）也會自動送出。</li>
+        <li><b>剛送出就發現選錯字？</b>緊接著按 <b>Ctrl＋↓</b>，那句話會回到組字區，改完再按 Enter。不想改了按 Esc 放回原樣。</li>
+        <li><b>要打英文、數字？</b>可以直接在中文模式打英文字再按空白（例如「我想寄 email 給你」），不用一直切換。Shift＋字母可以直接打大寫。密碼、Email、網址這類欄位會自動打英文。</li>
+        <li><b>要打符號、表情、顏文字？</b>按 <b>Ctrl＋`</b>（數字 1 左邊那顆鍵）打開符號視窗，用滑鼠點一下就輸入，不會關掉，可以連續點。上面一排是分頁，像「表情」「顏文字」「標點」；「剪貼簿」分頁會記住你剛剛複製過的東西，點一下就貼上。想關掉按 Esc。</li>
+        <li><b>在 LINE、Teams 想換行？</b>符號視窗開著時，Enter 是「選這個符號」，要換行請按 <b>Ctrl＋Enter</b>。</li>
+        <li><b>卡住了、不知道怎麼辦？</b>按 <b>Esc</b>，通常就會回到正常狀態。還是有問題，到「支持」頁寫信給我。</li>
+      </ol>
+      <p class="small">想看更多快捷鍵和技巧，請展開下面的「操作技巧」。</p>
+    </details>
+    <details>
+      <summary>完整快捷鍵一覽</summary>
+      <p class="small">每一列左邊是按鍵，右邊是功能。「＋」代表同時按住。</p>
+      <h4>一般打字（組字、選字）</h4>
+      <table class="keys">
+        <tr><td>空白鍵</td><td>一聲（打好注音後按空白＝一聲）；選字窗開著時是下一頁；字打完聲調後按空白，會送出並打出一個空白</td></tr>
+        <tr><td>3　4　6　7</td><td>ˇ　ˋ　ˊ　˙（沒在打字時單按，會直接打出聲調符號）</td></tr>
+        <tr><td>Enter</td><td>把組字區的字送出</td></tr>
+        <tr><td>Esc</td><td>取消組字區的字（或把反悔重選的句子放回原文）</td></tr>
+        <tr><td>Backspace</td><td>照畫面上注音的排法從後面刪；沒有組字區時就是程式自己的退格</td></tr>
+        <tr><td>↓</td><td>打開選字窗，改游標前面的那個字</td></tr>
+        <tr><td>← →</td><td>在組字區裡移到想改的字；選字窗開著：← 上一頁、→ 全部展開</td></tr>
+        <tr><td>1～9</td><td>選字窗裡直接選第幾個字</td></tr>
+        <tr><td>↑ ↓ ＋ Enter</td><td>在選字窗裡移動，Enter 選定</td></tr>
+        <tr><td>空白／←</td><td>選字窗翻到下一頁／上一頁</td></tr>
+        <tr><td>Esc</td><td>收起選字窗、或收回展開的表格</td></tr>
+        <tr><td>Tab</td><td>打完一個詞後列出接下來可能打的字（預測）；再按一次 Tab 選第一個，或按數字選</td></tr>
+        <tr><td>Ctrl＋↓</td><td>剛送出的字：反悔重選，那句回到組字區（中間按過別的鍵、點過滑鼠就叫不回來）；打完數字後按：大寫金額、千分位、民國年</td></tr>
+      </table>
+      <h4>中英切換與符號</h4>
+      <table class="keys">
+        <tr><td>Shift（單按一下）</td><td>切換中文／英文；忘了切中文時，單按一下 Shift 會把剛打的英文字母換回中文</td></tr>
+        <tr><td>Shift ×2（連按兩下）</td><td>忘了切中文、但只有一個字沒換成功時，強迫換成中文</td></tr>
+        <tr><td>Ctrl＋空白鍵</td><td>切換中文／英文</td></tr>
+        <tr><td>Shift＋字母</td><td>直接打大寫英文，不用切換</td></tr>
+        <tr><td>Shift＋符號鍵</td><td>半形符號：! @ # ( ) &lt; &gt; ? : " { } | ~</td></tr>
+        <tr><td>，　。　、</td><td>Ctrl＋, 　Ctrl＋. 　Ctrl＋'（中文模式隨時是全形）</td></tr>
+        <tr><td>？　：　；</td><td>Ctrl＋/　Ctrl＋;（打字中或剛打完字）</td></tr>
+        <tr><td>『　』</td><td>Ctrl＋[　Ctrl＋]</td></tr>
+        <tr><td>！　（　）</td><td>Ctrl＋1　Ctrl＋9　Ctrl＋0</td></tr>
+        <tr><td>…　——</td><td>Ctrl＋6　Ctrl＋-</td></tr>
+        <tr><td>「　」</td><td>打字中按 ' 或 [ ]；還沒打任何字時是半形的 ' [ ]</td></tr>
+        <tr><td>今天、明天＋↓</td><td>選字窗列出日期（2026/12/22、民國115年12月22日…）；「現在」有時間</td></tr>
+        <tr><td>右邊數字鍵盤</td><td>直接打數字；打完按 Ctrl＋↓ 轉大寫金額</td></tr>
+      </table>
+      <h4>符號視窗（Ctrl＋` 打開）</h4>
+      <table class="keys">
+        <tr><td>Ctrl＋`</td><td>打開符號視窗</td></tr>
+        <tr><td>Esc　或　再按一次 `</td><td>關閉符號視窗</td></tr>
+        <tr><td>Tab　Shift＋Tab　[　]</td><td>換分頁（右／左）</td></tr>
+        <tr><td>← → ↑ ↓</td><td>在符號之間移動；走到頁尾或頁首會自動翻頁</td></tr>
+        <tr><td>Enter</td><td>輸入目前選到的符號</td></tr>
+        <tr><td>1～9</td><td>直接輸入這一頁的第 1～9 個</td></tr>
+        <tr><td>空白鍵　PageDown　PageUp</td><td>下一頁、上一頁</td></tr>
+        <tr><td>Ctrl＋D</td><td>把選到的符號加入「常用」或移出</td></tr>
+        <tr><td>Backspace　Delete</td><td>刪程式裡的字（視窗不關）；在剪貼簿分頁，Delete 改成刪除選到的那一筆</td></tr>
+        <tr><td>Ctrl＋← →</td><td>程式裡的游標往左、往右移一個字元</td></tr>
+        <tr><td>Shift＋方向鍵</td><td>選取程式裡的文字</td></tr>
+        <tr><td>Ctrl＋Shift＋← →</td><td>整詞連選</td></tr>
+        <tr><td>Home　End</td><td>游標到行首、行尾（加 Shift 選到行首、行尾）</td></tr>
+        <tr><td>Ctrl＋A　C　V　X　Z</td><td>全選、複製、貼上、剪下、復原，照常交給程式</td></tr>
+        <tr><td>Ctrl＋Enter</td><td>聊天軟體裡換行（符號視窗開著時 Enter 是選符號）</td></tr>
+        <tr><td>Alt＋任何鍵</td><td>交給程式，視窗不關</td></tr>
+        <tr><td>Ctrl＋空白鍵</td><td>關閉視窗並切換中英</td></tr>
+      </table>
+      <h4>符號視窗：滑鼠操作</h4>
+      <table class="keys">
+        <tr><td>點分頁</td><td>換分頁；按住拖曳可以調分頁順序；下面的「◀ 分頁」「分頁 ▶」也能挪</td></tr>
+        <tr><td>點符號</td><td>輸入，視窗不關，可以連續點</td></tr>
+        <tr><td>右鍵</td><td>加入「常用」（在常用分頁裡再按一次就移出）</td></tr>
+        <tr><td>滾輪</td><td>翻頁</td></tr>
+        <tr><td>右邊捲軸</td><td>▲▼ 按鈕、拖曳滑塊、點空白處都能翻頁</td></tr>
+        <tr><td>拖最上面的灰條</td><td>移動視窗；連點兩下回到游標旁</td></tr>
+        <tr><td>拖右下角的斜線把手</td><td>縮放視窗，格子數量會增加；連點兩下還原。符號、顏文字、剪貼簿各自記住大小</td></tr>
+      </table>
+      <h4>剪貼簿分頁</h4>
+      <table class="keys">
+        <tr><td>點一下方塊</td><td>貼上，那一筆移到最前面</td></tr>
+        <tr><td>右鍵</td><td>釘選／取消釘選（釘選的排最前面、清空時不會被刪）</td></tr>
+        <tr><td>按住拖曳</td><td>調順序，可以跨頁：拖到格子上方或下方會自動翻頁</td></tr>
+        <tr><td>Delete</td><td>刪除選到的那一筆；釘選的會先問，Enter 確定刪除、Esc 取消</td></tr>
+        <tr><td>長按 0.5 秒</td><td>進入多選：點方塊勾選；全選、不含★、★釘選（把勾的全部釘選，再按一次取消）、刪除、取消</td></tr>
+        <tr><td>多選時 Esc　Delete</td><td>Esc 離開多選；Delete 刪除勾選的</td></tr>
+        <tr><td>清空（不含釘選）</td><td>把沒釘選的全部刪掉</td></tr>
+      </table>
+      <h4>全形鍵盤分頁</h4>
+      <table class="keys">
+        <tr><td>任何字母、數字、符號鍵</td><td>直接打全形字（視窗不關，可以連續打）</td></tr>
+        <tr><td>Shift＋鍵</td><td>全形大寫與符號</td></tr>
+        <tr><td>空白鍵</td><td>全形空白</td></tr>
+        <tr><td>↑ ↓</td><td>換分頁</td></tr>
+        <tr><td>← → Enter</td><td>關閉視窗並回到一般打字</td></tr>
+        <tr><td>Backspace</td><td>刪程式裡的字</td></tr>
+      </table>
+    </details>
+    <details>
       <summary>版本紀錄</summary>
       <dl class="changelog">
+        <dt>0.5.0<span class="small">2026-12-22</span></dt>
+        <dd>
+          <ul>
+            <li><b>大改版：新增符號視窗與全形鍵盤。</b>Ctrl＋` 打開，不用切換輸入法就能打符號、表情、顏文字。</li>
+            <li>符號視窗（Ctrl＋`）：表情、手勢愛心、日常、標點、數學、箭頭、單位、數字、顏文字（500 多個）、希臘字母等整頁符號，可以用滑鼠點或鍵盤選；「最近使用」「常用」分頁；全形鍵盤。</li>
+            <li>剪貼簿分頁：Ctrl＋C 過的文字自動記起來，方塊式排列，點一下貼上、右鍵釘選、拖曳調順序（可跨頁）、長按多選後釘選或刪除、Delete 刪一筆（釘選的要確認）。</li>
+            <li>符號視窗可以拖曳移動、拖右下角縮放；有滾輪、捲軸、方向鍵翻頁。</li>
+            <li>符號視窗開著時，Backspace、Delete、Shift＋方向鍵、Ctrl＋← →（游標移一個字元）、Home／End、Ctrl＋A／C／V 都照常作用在程式裡的文字。</li>
+            <li>反悔重選改用 Ctrl＋↓（單按 ↓ 還是留給程式用）。</li>
+            <li>詞庫管理多一頁「常用符號」，可以放自己的符號、表情、顏文字。</li>
+          </ul>
+        </dd>
         <dt>0.4.3<span class="small">2026-12-17</span></dt>
         <dd>
           <ul>
@@ -309,7 +427,7 @@ footer a { color: var(--accent); font-weight: 700; }
     </details>
     <details>
       <summary>確認下載的檔案沒被改過</summary>
-      <p class="small">版本 0.4.3，SHA-256：<code style="word-break:break-all">213AF383F26DF1DB1553E93F6668E44E0C46DE03212956CE55D67985B05376AE</code></p>
+      <p class="small">版本 0.5.0，SHA-256：<code style="word-break:break-all">33CA45F4DD469E54749D33B32F2838F8AABC5DFEB7E354EF31C565FDEC1BEC67</code></p>
       <p class="small">在 PowerShell 執行 <code>Get-FileHash DongNiZhuyin.msi</code>，算出來的跟上面一樣才是我們發布的檔案。只從這個網站或 GitHub 下載。</p>
     </details>
   </section>

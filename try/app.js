@@ -16,7 +16,7 @@
     saveTimer = setTimeout(() => {
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify({
-          user: user.toJSON(), stats: composer.stats, daily: composer.daily, customTests, mode: composer.mode, strict: composer.opts.strict, myWords,
+          user: user.toJSON(), stats: composer.stats, daily: composer.daily, symbols: { order: composer.symConfig.order, favs: composer.symConfig.favs, recent: composer.symConfig.recent, last: composer.symConfig.last }, customTests, mode: composer.mode, strict: composer.opts.strict, myWords,
         }));
       } catch (e) { /* 私密視窗等情況存不了，不影響使用 */ }
     }, 300);
@@ -31,6 +31,7 @@
   const composer = new S.Composer(engine, { strict: stored.strict !== false });
   if (stored.stats) Object.assign(composer.stats, stored.stats);
   if (stored.daily) composer.daily = stored.daily;
+  if (stored.symbols) composer.symConfig = Object.assign({ order: [], favs: [], recent: [], last: '' }, stored.symbols);
   if (stored.mode === 'en') composer.mode = 'en';
   let customTests = Array.isArray(stored.customTests) ? stored.customTests : [];
 
@@ -102,6 +103,7 @@
       else composer.reset();
     }
     if (res.beep) beep();
+    if (res.moveCaret) { const p = res.moveCaret < 0 ? Math.min(ta.selectionStart, ta.selectionEnd) - (ta.selectionStart === ta.selectionEnd ? 1 : 0) : Math.max(ta.selectionStart, ta.selectionEnd) + (ta.selectionStart === ta.selectionEnd ? 1 : 0); const q = Math.max(0, Math.min(ta.value.length, p)); ta.setSelectionRange(q, q); }
     if (res.commit) afterCommit(res.commit);
     render();
     scheduleRerank();
@@ -385,33 +387,98 @@
 
   function renderSymbols() {
     candBox.textContent = '';
-    const s = composer.symbol;
+    candBox.classList.add('wide');
+    const v = composer.symbolView(), s = composer.symbol;
+    const rerender = () => { save(); render(); };
+    // 上面一排分頁：點一下換那一頁
     const cats = el('div', 'cats');
-    S.SYMBOLS.forEach((cat, i) => {
-      const t = el('span', i === s.cat ? 'on' : '', cat.name);
-      t.addEventListener('mousedown', (ev) => { ev.preventDefault(); s.cat = i; s.page = 0; render(); });
+    v.tabs.forEach((name, i) => {
+      const t = el('span', i === v.tab ? 'on' : '', name);
+      t.title = '點一下換到這一頁・按住拖到別的位置可以調順序';
+      t.draggable = true;
+      t.addEventListener('mousedown', (ev) => { ev.preventDefault(); });
+      t.addEventListener('click', () => { composer.symbolSetTab(i); rerender(); });
+      t.addEventListener('dragstart', (ev) => { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; });
+      const side = (ev) => { const r = t.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2 ? 'dl' : 'dr'; };
+      t.addEventListener('dragover', (ev) => { ev.preventDefault(); cats.querySelectorAll('.dl,.dr').forEach((x) => x.classList.remove('dl', 'dr')); t.classList.add(side(ev)); });
+      t.addEventListener('dragleave', () => t.classList.remove('dl', 'dr'));
+      t.addEventListener('drop', (ev) => {
+        ev.preventDefault();
+        const from = Number(ev.dataTransfer.getData('text/plain')), slot = side(ev) === 'dl' ? i : i + 1;
+        composer.symbolMoveTab(from, slot > from ? slot - 1 : slot);
+        rerender();
+      });
       cats.appendChild(t);
     });
     candBox.appendChild(cats);
-    const grid = el('div', 'grid');
-    composer.symbolPage().forEach((ch, k) => {
-      const row = el('div', 'item');
-      row.appendChild(el('span', 'n', String(k + 1)));
-      row.appendChild(el('span', 'w', ch));
-      row.addEventListener('mousedown', (ev) => {
-        ev.preventDefault();
-        const out = { commit: '' };
-        composer.pickSymbol(ch, out);
-        afterCommit(out.commit);
-        render();
+    // 整頁符號：點一下輸入（面板還開著，可以連續點），右鍵加入／移出常用
+    const grid = el('div', v.kbd ? 'sgrid kbd' : v.clip ? 'sgrid clipgrid' : 'sgrid');
+    grid.addEventListener('wheel', (ev) => { ev.preventDefault(); composer.symbolScroll(ev.deltaY > 0 ? 1 : -1); rerender(); }, { passive: false });
+    grid.style.gridTemplateColumns = `repeat(${v.cols}, ${v.kbd ? '2.2em' : v.wide ? '10em' : v.clip ? '12em' : '2em'})`;
+    if (v.kbd) {
+      // 全形鍵盤：照實體鍵盤排（一欄一欄存的，轉成一列一列畫）
+      for (let r = 0; r < v.rows; r++) for (let c = 0; c < v.cols; c++) {
+        const ch = v.items[c * v.rows + r];
+        const cell = el('span', 'cell', ch || '');
+        if (ch) cell.addEventListener('mousedown', (ev) => { ev.preventDefault(); const out = { commit: '' }; composer.pickSymbol(ch, out); composer.symbol = s; afterCommit(out.commit); rerender(); });
+        grid.appendChild(cell);
+      }
+    } else {
+      v.items.forEach((label, i) => {
+        const cell = el('span', i === v.hi ? 'cell on' : 'cell', label);
+        cell.title = v.fav ? '右鍵：移出常用' : '右鍵：加入常用';
+        cell.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          if (ev.button === 2) { composer.symbolToggleFav(i); rerender(); return; }
+          if (v.clip) return;  // 剪貼簿：放開滑鼠（click）才算點，因為要分得出長按
+          const out = { commit: '' };
+          composer.symbolPick(i, out, true);
+          afterCommit(out.commit);
+          rerender();
+        });
+        cell.addEventListener('contextmenu', (ev) => ev.preventDefault());
+        if (v.clip && v.selected && v.selected[i]) cell.classList.add('picked');
+        if (v.clip) {  // 長按進入選取模式
+          let pressTimer = null;
+          let long = false;
+          cell.addEventListener('mousedown', (ev) => { long = false; if (ev.button === 2 || v.selMode) return; pressTimer = setTimeout(() => { long = true; composer.clipSelStart(i); rerender(); pressTimer = null; }, 500); });
+          cell.addEventListener('click', () => {
+            if (long) return;
+            const out = { commit: '' };
+            composer.symbolPick(i, out, true);
+            afterCommit(out.commit);
+            rerender();
+          });
+          cell.addEventListener('mouseup', () => { if (pressTimer) clearTimeout(pressTimer); });
+          cell.addEventListener('mouseleave', () => { if (pressTimer) clearTimeout(pressTimer); });
+        }
+        if (v.clip) {  // 剪貼簿：方塊可以拖曳排順序
+          cell.draggable = true;
+          const per = v.cols * v.rows;
+          cell.addEventListener('dragstart', (ev) => { ev.dataTransfer.setData('text/plain', String(v.page * per + i)); });
+          cell.addEventListener('dragover', (ev) => { ev.preventDefault(); cell.classList.add('dropto'); });
+          cell.addEventListener('dragleave', () => cell.classList.remove('dropto'));
+          cell.addEventListener('drop', (ev) => { ev.preventDefault(); composer.clipMove(Number(ev.dataTransfer.getData('text/plain')), v.page * per + i); rerender(); });
+        }
+        grid.appendChild(cell);
       });
-      grid.appendChild(row);
-    });
+      if (v.clip && !v.items.length) grid.appendChild(el('span', 'empty', '還沒有複製的東西：在這個頁面按 Ctrl＋C，就會記在這裡'));
+      if (v.recent && !v.items.length) grid.appendChild(el('span', 'empty', '還沒有最近使用的符號：點過的符號會自動記在這裡（最多 60 個）'));
+      if (v.fav && !v.items.length) grid.appendChild(el('span', 'empty', '還沒有常用符號：到別的分頁，在符號上按右鍵（或游標移到符號按 Ctrl＋D）就會加進來'));
+    }
     candBox.appendChild(grid);
-    const pages = Math.ceil(S.SYMBOLS[s.cat].items.length / composer.opts.pageSize);
+    candBox.appendChild(el('div', 'hint', 'Ctrl＋Enter 可以換行')).style.color = '#b05000';
+    candBox.appendChild(el('div', 'hint', v.kbd ? '換分頁：Tab／Shift＋Tab・拖曳分頁可調順序・Esc 關閉' : '換分頁：Tab／Shift＋Tab 或 [ ] ・拖曳分頁可調順序'));
+    candBox.appendChild(el('div', 'hint', v.confirm ? '★ 這筆是釘選的，確定要刪除嗎？ Enter＝刪除・Esc＝取消' : v.clip ? '點一下貼上・右鍵釘選・Delete 刪除這筆（清空不會刪釘選的）' : v.fav ? '右鍵＝移出常用・網路上複製的顏文字按「＋加入剛複製的」' : v.recent ? '點過的符號會自動記在這裡・在符號上按右鍵可加入「常用」' : (v.kbd ? '直接按鍵盤打全形字・Shift＝大寫與符號・空白鍵＝全形空白' : '點一下輸入・在符號上按右鍵，就會加入「常用」')));
     const foot = el('div', 'foot');
-    foot.appendChild(el('span', null, `${s.page + 1} / ${pages} 頁`));
-    foot.appendChild(el('span', null, 'Tab 換類別 · 空白翻頁'));
+    foot.appendChild(el('span', null, v.pages > 1 ? `第 ${v.page + 1} / ${v.pages} 頁（空白翻頁）` : ''));
+    const right = el('span', 'acts');
+    const mk = (text, fn) => { const b = el('button', null, text); b.type = 'button'; b.addEventListener('mousedown', (ev) => { ev.preventDefault(); fn(); rerender(); }); right.appendChild(b); };
+    (v.extras || []).forEach((label, n) => mk(label, () => composer.symbolExtra(n)));
+    mk('◀ 分頁往左', () => composer.symbolReorder(-1));
+    mk('分頁往右 ▶', () => composer.symbolReorder(1));
+    mk('關閉', () => { composer.symbol = null; });
+    foot.appendChild(right);
     candBox.appendChild(foot);
   }
 
@@ -654,6 +721,12 @@
 
   renderStats();
   renderTests();
+  // 剪貼簿記錄（測試台：複製的文字會記起來）
+  document.addEventListener('copy', () => {
+    const el = document.activeElement;
+    const t = el && typeof el.selectionStart === 'number' ? el.value.slice(el.selectionStart, el.selectionEnd) : String(window.getSelection() || '');
+    if (t) { composer.clipAdd(t); render(); }
+  });
   render();
   ta.focus();
 })();

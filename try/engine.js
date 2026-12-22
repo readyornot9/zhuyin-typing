@@ -111,14 +111,51 @@
 
   const MODIFIER_CODES = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'CapsLock'];
 
-  const SYMBOLS = [
-    { name: '標點', items: '，。、；：？！…—「」『』（）《》〈〉【】〔〕‧·～＿／＼｜'.split('') },
-    { name: '數學', items: '＋－×÷＝≠≒≦≧＜＞±√∞∴∵∠⊥∩∪∫％‰°℃'.split('') },
-    { name: '箭頭', items: '←→↑↓↖↗↘↙⇒⇔↔↕'.split('') },
-    { name: '符號', items: '★☆●○◎◆◇■□▲△▼▽※✓✗♥♡♪§¶©®™＃＆＠＊'.split('') },
-    { name: '單位', items: '㎜㎝㎞㎡㎏㏄＄￥￡€元年月日時分秒'.split('') },
-    { name: '數字', items: '①②③④⑤⑥⑦⑧⑨⑩ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ'.split('') },
+  // 符號面板的分頁（每一頁就是一整頁符號，可以用滑鼠點；順序可以自己調，「常用」放自己最常打的）
+  const EMOJI = (str) => str.trim().split(/\s+/);
+  const SYMBOL_TABS = [
+    { id: 'fav', name: '常用', items: [] },
+    { id: 'recent', name: '最近使用', items: [] },
+    { id: 'clip', name: '剪貼簿', clip: true, items: [] },
+    { id: 'emoji', name: '表情', items: EMOJI('😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 😐 😑 😶 😏 😒 🙄 😬 😮 😯 😲 😳 🥺 😢 😭 😤 😠 😡 🤬 😱 😨 😰 😥 😓 🤯 😴 🤤 😪 😵 🤒 🤕 🤢 🤮 🤧 😷 🥳 😎 🤓 🧐 😈 👻 💀 🤡 💩') },
+    { id: 'hand', name: '手勢愛心', items: EMOJI('👍 👎 👏 🙌 🙏 💪 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👋 🤚 ✋ 🖐️ 👊 ✊ 🤛 🤜 🤝 ☝️ 👆 👇 👈 👉 🫶 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💯 💢 💥 💫 💦 🔥 ✨ 🌟 ⭐ 🎉 🎊 ✅ ❌ ⚠️ ❓ ❗ ➕ ➖') },
+    { id: 'daily', name: '日常', items: EMOJI('🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🐤 🦆 🦉 🐢 🐍 🐙 🐟 🐬 🍎 🍊 🍋 🍌 🍉 🍇 🍓 🍒 🍑 🥭 🍍 🥑 🍅 🥕 🌽 🍞 🧀 🍕 🍔 🍟 🌭 🍜 🍣 🍙 🍰 🍩 🍪 🍫 🍺 🍷 ☕ 🧋 🥤 ⚽ 🏀 🎮 🎵 🎤 📷 💻 📱 📌 📎 📅 📢 🔔 💡 🔑 🎁 🎂 🏠 🚗 🚌 🚇 ✈️ ☀️ 🌙 ☔ ⛄ 🌈 🌸 🌹 🌻 🌲 💰 💸') },
+    { id: 'punct', name: '標點', items: '，。、；：？！…—「」『』（）《》〈〉【】〔〕‧·～＿／＼｜﹏〜※＃＆＊＠'.split('') },
+    { id: 'kbd', name: '全形鍵盤', kbd: true, items: [] },
+    { id: 'math', name: '數學', items: '＋－×÷＝≠≒≦≧＜＞±√∞∴∵∠⊥∩∪∫％‰°℃㏑㏒∑∏∂∆∇≈≡∝∈∉⊂⊃∧∨¬∀∃'.split('') },
+    { id: 'arrow', name: '箭頭', items: '←→↑↓↖↗↘↙⇒⇔↔↕⇐⇑⇓↩↪↻↺➜➤➔➡⬅⬆⬇▶◀▲▼'.split('') },
+    { id: 'sym', name: '符號', items: '★☆●○◎◆◇■□▲△▼▽※✓✗♥♡♪§¶©®™＃＆＠＊♠♣♦♤♧♢☀☁☂☃☎✉✂✈☺☹☯☮✿❀❁✚✔✘✪✦❖❤✱✲✳☑☒☐♀♂♬♫♩'.split('') },
+    { id: 'unit', name: '單位', items: '㎜㎝㎞㎡㎏㏄＄￥￡€元年月日時分秒㎎㎖㎗㏕㏖㏙㎳㎲㎰㎱㎴㎵㎶㎷㎸㎹㎺㎻㎼㎽㎾㎿㏀㏁㏂㏃㏄㏅'.split('') },
+    { id: 'num', name: '數字', items: '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫⅰⅱⅲⅳⅴⅵⅶⅷⅸⅹ㈠㈡㈢㈣㈤㈥㈦㈧㈨㈩'.split('') },
+    { id: 'kao', name: '顏文字', wide: true, items: ["(＾▽＾)", "(^_^)", "(^o^)", "(≧▽≦)", "(*^▽^*)", "(｡◕‿◕｡)", "ヽ(°〇°)ﾉ", "ヾ(≧▽≦*)o", "(＾ω＾)", "(づ｡◕‿‿◕｡)づ", "(灬ºωº灬)", "(*´∀`*)", "٩(◕‿◕｡)۶", "\\(^o^)/", "＼(＾▽＾)／", "o(*￣▽￣*)ブ", "(´･ω･`)", "(；´Д｀)", "(T_T)", "(╥﹏╥)", "(つ﹏⊂)", "(ಥ_ಥ)", "(；ω；)", "(゜-゜)", "(￣▽￣)", "(￣ー￣)", "(＠_＠)", "(°ロ°)", "Σ(ﾟдﾟ)", "(ﾟДﾟ)", "(╯°□°)╯︵┻━┻", "┬─┬ノ(ಠ_ಠノ)", "(ノಠ益ಠ)ノ", "(｀へ´)", "(－_－)", "(￣～￣)", "(￣ε￣)", "(・∀・)", "(・ω・)", "┐(´д`)┌", "┐(￣ヘ￣)┌", "¯\\_(ツ)_/¯", "(☞ﾟヮﾟ)☞", "☜(ﾟヮﾟ☜)", "(-_-)ゞ", "m(_ _)m", "orz", "Orz", "(｡•́︿•̀｡)", "(≖ᴗ≖)✧", "(◔◡◔)", "ʕ•ᴥ•ʔ", "(=^･ω･^=)", "(^・ω・^)", "ฅ(^•ﻌ•^)ฅ", "(❁´◡`❁)", "(*´ω`*)", "(⁄⁄•⁄ω⁄•⁄⁄)", "(๑•̀ㅂ•́)و✧", "(ﾉ◕ヮ◕)ﾉ", "(๑˃ᴗ˂)ﻭ", "(´▽`ʃ♡ƪ)", "(¬_¬)", "(•̀ᴗ•́)و", "(｡>﹏<｡)", "(๑´ڡ`๑)", "(*/ω＼*)", "(≧∇≦)/", "(^_−)☆", "(；一_一)", "(´-ω-`)", "ヾ(´▽｀;)ゝ", "(ﾉ´▽｀)ﾉ♪", "(^з^)-☆", "(。-ω-)zzz", "(*≧ω≦)", "(ﾉ≧∀≦)ﾉ", "(๑•̀ω•́๑)", "(੭•̀ω•́)੭", "ヽ(✿ﾟ▽ﾟ)ノ", "(っ´ω`c)", "(。♥‿♥。)", "(♥ω♥*)", "(´,,•ω•,,)♡", "(*˘︶˘*).｡.:*♡", "(◍•ᴗ•◍)", "(ღ˘⌣˘ღ)", "♪(┌・。・)┌", "(ノ^_^)ノ", "ヾ(^∇^)", "(＠＾◡＾)", "(〃＾▽＾〃)", "(✿◠‿◠)", "(｡･ω･｡)", "(＾ｖ＾)", "(⌒▽⌒)", "(｀・ω・´)", "(ﾟ∀ﾟ)", "(〃∀〃)", "(*^-^*)", "(^∀^●)ﾉｼ", "(^_<)〜☆", "(☆▽☆)", "(★ω★)", "(✪ω✪)", "Σ(°ロ°)", "(ﾟｰﾟ)", "(・□・;)", "(◎_◎;)", "(；￣Д￣)", "(°△°|||)", "(;´Д`)", "(ﾟ⊿ﾟ)", "(´・_・`)", "(・_・;)", "(ΘдΘ)", "(ﾟдﾟ;)", "(´⌒`;)", "(;ω;)", "(T▽T)", "(TдT)", "(つД`)", "(´;ω;`)", "(ノД`)", "(｡ﾉω＼｡)", "(´□｀。)", "(>_<)", "(>﹏<)", "(＞﹏＜)", "(；へ：)", "(-﹏-)", "(︶︹︺)", "(；￣ω￣)", "(눈_눈)", "(￢_￢)", "(¬､¬)", "(¬‿¬)", "(⊙_⊙)", "(⊙﹏⊙)", "(⊙ω⊙)", "(๑◕︵◕๑)", "(ʘ‿ʘ)", "(ʘ_ʘ)", "(눈‸눈)", "ヽ(`Д´)ﾉ", "(`Д´)", "(｀ε´)", "(♯｀∧´)", "(╬￣皿￣)", "(≧Д≦)", "(怒)", "ヽ(#`Д´)ﾉ", "(๑•̀㉨•́๑)", "(☍﹏⁰)｡", "(ᗒᗣᗕ)", "(・・;)", "(－－〆)", "(-ω-)zzZ", "(´-﹃-`)Zzz", "(￣o￣)", "zzZ", "(ー_ー)!!", "(*￣0￣)", "(´ω｀*)", "(。◕‿◕。)", "☆⌒(*＾-゜)v", "(^_−)−☆", "(☞°ヮ°)☞", "(人´∀`)", "(人*´∀`)", "(*´∇｀*)", "(●´ω｀●)", "(｡･ω･)ﾉﾞ", "(・ω・)ﾉ", "(´ω`)ﾉ", "ヾ(・ω・`)ﾉ", "(^-^)/", "(＾－＾)/", "٩(๑>◡<๑)۶", "٩(ˊᗜˋ*)و", "٩(๑❛ᴗ❛๑)۶", "(*°∀°)=3", "(〜￣△￣)〜", "～(￣▽￣～)", "└(＾＾)┐", "┌(＾＾)┘", "ヽ(´▽`)/", "٩(^ᴗ^)۶", "♪(^∇^*)", "ε＝ε＝(ノ≧∇≦)ノ", "(ﾉ´ヮ`)ﾉ*:", "ᕦ(ò_óˇ)ᕤ", "(✧ω✧)", "(๑•̀ᄇ•́)و✧", "(❛◡❛✿)", "(*¯︶¯*)", "(｡♥‿♥｡)", "♡＼(￣▽￣)／♡", "(๑♡⌓♡๑)", "(灬♥ω♥灬)", "(≧◡≦)", "(ˊᗜˋ*)", "(´∩｀。)", "ʕ•̫͡•ʔ", "ʕ·͡ᴥ·ʔ", "(ᵔᴥᵔ)", "U・ᴥ・U", "(◕ᴥ◕)", "(=ↀωↀ=)✧", "(≚ᄌ≚)ƶƵ", "(^._.^)ﾉ", "ฅ•ω•ฅ", "(=｀ω´=)", "(ΦωΦ)", "ʕ´•ᴥ•`ʔ", "(•ө•)", "彡(-_-;)彡", "(￣ω￣;)", "(￣▽￣*)ゞ", "(￣^￣)ゞ", "(￣‥￣)=3", "(￣д￣;)", "(￣_￣|||)", "(￣ヘ￣;)", "¯꒳¯", "(ﾉДﾟ)", "(ﾉ_ﾟ)ﾉ", "┗(＾0＾)┓", "┏(＾0＾)┛", "(⌐■_■)", "(•_•)", "(☉_☉)", "(ᵔ◡ᵔ)", "(o^∀^o)", "✧◝(⁰▿⁰)◜✧", "(ﾉ･д･)ﾉ", "(ﾉ｀□´)ﾉ⌒┻━┻", "(ㆀ˘･з･˘)", "(ง'̀-'́)ง", "ᕙ(⇀‸↼‶)ᕗ", "ᕕ(⌐■_■)ᕗ", "(ﾉ´ڡ`)ﾉ", "(´∀`)♡", "(✿╹◡╹)", "(≧▽≦)ゞ", "m(_ _)m", "(๑ ˃̵ᴗ˂̵)و", "(*´▽`*)", "(´ー`)", "(´・ω・`)", "(o・ω・o)", "(・ω<)☆", "(｡･∀･)ﾉﾞ", "ヽ(・∀・)ﾉ", "(｡´Д⊂)", "(´；Д；`)", "(๑ºั╰╯ºั๑)", "(*ﾟーﾟ)", "(´∀｀)♡", "┐( ˘_˘)┌", "(￣へ￣)", "(◞‸◟)", "(〒﹏〒)", "(｡・・｡)", "(ﾉдヽ)", "(๑˙ー˙๑)", "(๑•̀ㅂ•́)و", "(ㅅ´ ˘ `)", "(•ᴗ•)", "(◕ᴗ◕✿)", "ʕ ᵔᴥᵔ ʔ", "(｡ˇ ⊖ˇ)♡", "(๑¯∀¯๑)", "(´,,•ω•,,)", "ヾ(＠⌒ー⌒＠)ノ", "(ﾉ*ﾟ▽ﾟ*)", "(〃⌒▽⌒〃)", "(*^ω^*)", "(´▽`)ﾉ", "(´;д;`)", "(*￣3￣)", "(￣3￣)", "╭♡", "(๑′ᴗ‵๑)", "(๑•ᴗ•๑)", "(ノω・、)", "(〃▽〃)", "(〃ω〃)", "(//∇//)", "(/ω＼)", "(*ﾉωﾉ)", "(ﾉ▽ﾉ)", "(〃´𓎟`〃)", "(｡ì _ í｡)", "(つω`｡)", "(っ˘ω˘ς)", "(ㆆ _ ㆆ)", "(ー_ー゛)", "(´-`)", ".｡oO", "(´･_･`)", "(´ . .̫ . `)", "(´°̥̥̥̥̥̥̥̥ω°̥̥̥̥̥̥̥̥｀)", "(ó﹏ò｡)", "(இ﹏இ`｡)", "(╯︵╰,)", "(ノへ￣、)", "(ｉ＿ｉ)", "(πーπ)", "(；д；)", "(；Д；)", "(T＿T)", "(ToT)", "(;_;)", "(ｰ_ｰ)", "!!", "(b￣▽￣)", "(´∀｀)", "(ง •̀_•́)", "(•̀ω•́)", "(๑•̀ㅂ•́)", "و✧", "(•̤̀ᵕ•̤́๑)", "ෆ٩", "(ˊᗜˋ)", "(⁎❛ᴗ❛⁎)", "(｡•ω•｡)", "(੭ˊᵕˋ)", "(*^ー^)", "(≧∇≦*)", "(*´∀｀*)", "(^▽^*)", "(＠゜▽゜＠)", "(●´∀｀●)", "(*ΦωΦ*)", "(*´∀`)", "~♥", "(´∀`)", "(´▽｀)", "♪～", "(´ε｀ )", "♫～", "♪٩", "(๑˃̵ᴗ˂̵๑)", "(´▽`)", "～♪", "(๑˘︶˘๑)", "(˘︶˘)", ".｡*♡", "(˘▾˘~)", "(˘ω˘)", "(˘⌣˘)", "(´｡• ᵕ •｡`)", "(´• ω •`)", "(ﾉ◕ヮ◕)", "ﾉ*:･ﾟ✧", "(っ◔◡◔)", "っ˘з", "(˘⌣˘ )", "( ˘ ³˘)", "(づ￣ ³￣)", "(づ｡◕‿‿◕｡)", "(・ω・*⊂)", "((・▽・))", "(⊃｡•́‿•̀｡)", "(⊃・ω・)", "(つ✧ω✧)", "(っ・ω・)", "(つ´ω`)", "(ﾉ_<。)", "(ﾉ_;)", "(⁰▿⁰)", "(⌒‿⌒)", "(⌒ω⌒)", "(⌒_⌒;)", "(^‿^)", "(^ω^)", "(^_^;)", "(^^;)", "^^ゞ", "(^^)", "(^-^)", "(^ー^)", "(^▽^)", "(^０^)", "(^o^;)", "(^∇^)", "(^ヮ^)", "(^∀^)", "(^◇^)", "(^ᴗ^)", "(ﾟ▽ﾟ)", "(ﾟωﾟ)", "(ﾟдﾟ)", "ﾎｪｰ", "(ﾟдﾟ|||)", "(ﾟДﾟ;)", "(°д°)", "(°o°)", "(°ー°)", "(°ω°)", "(°∀°)", "(0_0)", "(o_o)", "(O_O)", "(o_O)", "(O_o)", "(@_@)", "(@_@;)", "(×_×)", "(x_x)", "(X_X)", "(✖╭╮✖)", "(+_+)", "(-_-)", "(-_-;)", "(-.-)", "(=_=)", "(=.=)", "(=_=;)", "(;一_一)", "(;¬_¬)", "(¬_¬;)", "(¬▂¬)", "(¬ω¬)", "(￢ω￢)", "(￢_￢;)", "(눈_눈;)", "(︶_︶)", "(︶▽︶)", "(︶︿︶)", "(︿︿)", "(﹏﹏)", "(⊙_☉)", "(⊙▂⊙)", "(⊙▽⊙)", "(☉_☉;)", "(๏_๏)", "(๏﹏๏)", "(•ิ_•ิ)", "(•ˋ _ ˊ•)", "(•‿•)", "(▀̿Ĺ̯▀̿ ̿)", "(ᵔ.ᵔ)", "(ᵕ.ᵕ)", "(ᵔᵕᵔ)", "(≧ω≦)", "(≧∀≦)", "(≧◇≦)", "(≧ヮ≦)", "(≧︿≦)", "(≧﹏≦)", "(≧0≦)", "(≦ω≦)", "(≦▽≦)", "(≦ε≦)", "(≡ω≡)", "(≡_≡)", "(≈ω≈)", "(≖‿≖)", "(≖_≖)", "(≖︿≖)", "(≖ε≖)", "(≖‸≖)", "(ʘᗩʘ')", "(ʘ෴ʘ)", "(ツ)", "(シ)", "(ᴗ˳ᴗ)", "(ᴗ_ᴗ)", "(ᴗ﹏ᴗ)", "(ㅇㅅㅇ)", "(ㅇ_ㅇ)", "(ㅇㅂㅇ)", "(ㅜ_ㅜ)", "(ㅜㅜ)", "(ㅠ_ㅠ)", "(ㅠㅠ)", "(ㅠ.ㅠ)", "(ㅡ_ㅡ)", "(ㅡㅡ)", "(ㅡ.ㅡ)", "(ㅡ_ㅡ;;)", "(ʃƪ˘･ᴗ･˘)", "(๑・ω・๑)", "(๑・ั∀・ั๑)", "(๑ᵔ⤙ᵔ๑)", "(๑╹ω╹๑)", "(๑'ᴗ'๑)", "(๑>ω<๑)", "(๑>∀<๑)", "(๑´ω`๑)", "(๑´▽`๑)", "(๑˃ᴗ˂๑)", "(๑•﹏•๑)", "(๑•́ ₃ •̀๑)", "(๑•̀ᴗ•́๑)", "(๑•̀д•́๑)", "(๑˙ω˙๑)", "(๑ˇ∀ˇ๑)", "(๑ˆ◡ˆ๑)", "(๑´•.̫ •`๑)", "(*ˊᵕˋ*)", "(*ˊ˘ˋ*)", "(*´ー`*)", "(*´艸`*)", "(*´д`*)", "(*´∇`*)", "(*´ڡ`*)", "(*´Д`*)", "(*´ｰ`*)", "(*'▽'*)", "(*'ω'*)", "(*⁰▿⁰*)", "(*≧▽≦)", "(*≧∀≦*)", "(*≧ω≦*)", "(*>ω<*)", "(*>▽<*)", "(*>_<*)", "(*>﹏<*)", "(*⌒∇⌒*)", "(*￣∇￣*)", "(*￣▽￣*)", "(*￣ω￣*)", "(*￣ー￣*)", "(*￣︶￣*)", "(*￣m￣)", "(*￣ii￣)", "(⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)", "(⁄⁄>⁄ω⁄<⁄⁄)", "(ﾉ≧∇≦)", "(ﾉ≧ڡ≦)", "(ﾉ´Д`)", "(ﾉ´∀`)", "(ﾉ´ω`)", "(ﾉ´ー`)", "(ﾉ･ω･)", "(ﾉ>ω<)", "(ﾉ◕ω◕)", "(ﾉ^ω^)", "(ﾉ^o^)", "(ﾉ^_^)", "(ノ´∀`)", "(ノ´ー`)", "(ノ°ο°)", "(ノ・ω・)", "(ノ>ω<)", "(ノ≧∀≦)", "(ノಠ_ಠ)", "(ノ◕ヮ◕)", "(ノ^o^)", "(ノ^ω^)", "(ノ^_^)"] },
+    { id: 'greek', name: '希臘字母', items: 'αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ'.split('') },
   ];
+  const SYMBOLS = SYMBOL_TABS;  // 舊名字
+  const SYMBOL_PAGE = { cols: 10, rows: 6 };  // 一頁幾欄幾列
+  const SYMBOL_ORDER = SYMBOL_TABS.map((t) => t.id);
+
+  // 全形鍵盤的排法：每個鍵不按／按 Shift 各是什麼（半形字元），轉成全形字
+  const KBD_ROWS = [
+    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'],
+    ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight'],
+    ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote', 'Backslash'],
+    ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', null, null],
+  ];
+  const KBD_ASCII = {
+    Minus: ['-', '_'], Equal: ['=', '+'], BracketLeft: ['[', '{'], BracketRight: [']', '}'], Semicolon: [';', ':'], Quote: ["'", '"'],
+    Backslash: ['\\', '|'], Comma: [',', '<'], Period: ['.', '>'], Slash: ['/', '?'],
+  };
+  '1234567890'.split('').forEach((d, i) => { KBD_ASCII['Digit' + d] = [d, '!@#$%^&*()'[i]]; });
+  for (const c of 'abcdefghijklmnopqrstuvwxyz') KBD_ASCII['Key' + c.toUpperCase()] = [c, c.toUpperCase()];
+  const toFull = (a) => String.fromCharCode(a.charCodeAt(0) + 0xFEE0);
+  const kbdChar = (code, shift) => { const a = KBD_ASCII[code]; return a ? toFull(a[shift ? 1 : 0]) : undefined; };
+  // 面板上畫出來的字：一欄一欄排（每欄 4 個＝4 列）
+  const KBD_ITEMS = [];
+  for (let c = 0; c < 12; c++) for (let r = 0; r < 4; r++) KBD_ITEMS.push(KBD_ROWS[r][c] ? kbdChar(KBD_ROWS[r][c], false) : '');
+  SYMBOLS.find((x) => x.kbd).items = KBD_ITEMS;
+
+  // 符號面板上顯示的樣子（看不見的字用名字代替）
+  const SYMBOL_LABELS = { '　': '全形空白' };
 
   function slotOf(ch) {
     if (INITIALS.includes(ch)) return 0;
@@ -1236,6 +1273,9 @@
       this.lastCommit = null; // 剛送出的那段（反悔重選：緊接著按 ↓ 叫回組字區）
       this.stats = { chars: 0, picks: 0, commits: 0, cleanCommits: 0 };
       this.daily = {}; // 打字週報：每天的統計（只存在這台電腦）
+      // 這兩個不能放在 reset()（每次送字、按 Esc 都會呼叫，放進去常用符號和剪貼簿記錄就被清掉）
+      this.symConfig = { order: [], favs: [], recent: [], last: '' };
+      this.clips = [];  // 剪貼簿記錄：[{t: 文字, pin: 是否釘選}]，新的在前；釘選的存檔，沒釘的只留在記憶體
       this.reset();
     }
 
@@ -1247,7 +1287,7 @@
       this.raw = ''; // 這個音按過的鍵（英文字母），用來認出直接打的英文（null＝對不上，不用）
       this.locks = [];
       this.cand = null; // { list, page, hi }
-      this.symbol = null; // { cat, page }
+      this.symbol = null; // { tab, page, hi }
       this.picksThisRound = 0;
       this.result = { nodes: [], text: '' };
       this.reopened = ''; // 反悔叫回來的原文：按 Esc 原封不動放回去
@@ -1504,7 +1544,11 @@
       const combo = (k.shift ? 'Shift+' : '') + k.code;
 
       if (k.ctrl || k.alt || k.meta) {
+        if (this.symbol && !(k.ctrl && k.code === 'Space')) return this.handleSymbolKey(k, out);
         if (k.ctrl && k.code === 'Space') { this.toggleMode(out); out.handled = true; }
+        // 反悔重選：剛送出緊接著按 Ctrl＋↓（單按 ↓ 留給程式，搜尋框、下拉選單才能往下選）
+        else if (k.ctrl && !k.alt && !k.shift && k.code === 'ArrowDown' && this.canReopen()) this.reopenLast(out);
+        else if (k.ctrl && !k.alt && !k.shift && k.code === 'Backquote' && !this.symbol) { this.symbolOpen(); out.handled = true; }  // Ctrl＋`：符號面板（單獨按 ` 就是打 `）
         else if (k.ctrl && !this.symbol && !this.cand && this.ctrlPunctTyping(k) && punctOf(k)) {
           // 打字中（或剛打完字）按 Ctrl＋標點打全形符號；其他時候不接，留給程式的快捷鍵（Ctrl＋/ 註解、Ctrl＋[ ] 縮排）
           this.typePunct(punctOf(k), out);
@@ -1527,12 +1571,6 @@
           return out;
         }
       } else {
-        if (k.code === 'Backquote' && !k.shift) {
-          this.symbol = { cat: 0, page: 0 };
-          out.handled = true;
-          return out;
-        }
-
         const sym = !k.shift && KEYMAP[k.code];
         if (sym) {
           // 英文字打完沒按空白就接著打注音（我想email給你）：按過的鍵已經是完整的英文字、
@@ -1624,7 +1662,7 @@
           out.handled = true; this.flushPending(); this.cursor = this.syls.length;
           break;
         case 'ArrowDown':
-          if (!this.composing) { if (this.canReopen() && !k.shift) this.reopenLast(out); break; }
+          if (!this.composing) break;
           out.handled = true;
           this.flushPending();
           this.openCandidates();
@@ -1990,36 +2028,411 @@
       return out;
     }
 
-    // ── 符號面板 ──
+    // ── 符號面板：一頁一頁的符號，分頁可以調順序，「常用」放自己的符號 ──
+    // symConfig 存在使用者資料裡：{ order: 分頁順序, favs: 常用的符號, last: 上次停在哪一頁 }
+    symbolTabs() {
+      const cfg = this.symConfig;
+      const ids = (cfg.order || []).filter((id) => SYMBOL_ORDER.includes(id));
+      SYMBOL_ORDER.forEach((id, n) => {
+        if (ids.includes(id)) return;
+        const prev = n > 0 ? ids.indexOf(SYMBOL_ORDER[n - 1]) : -1;  // 新分頁放在預設順序的前一頁後面
+        ids.splice(prev + 1, 0, id);
+      });
+      return ids.map((id) => {
+        const t = SYMBOL_TABS.find((x) => x.id === id);
+        return id === 'clip' ? Object.assign({}, t, { items: this.clipList().map((c) => c.t) }) : id === 'fav' ? Object.assign({}, t, { items: cfg.favs || [] }) : id === 'recent' ? Object.assign({}, t, { items: cfg.recent || [] }) : t;
+      });
+    }
+
+    symbolOpen() {
+      const tabs = this.symbolTabs();
+      let i = tabs.findIndex((t) => t.id === this.symConfig.last);
+      if (i < 0 || !tabs[i].items.length) i = Math.max(0, tabs.findIndex((t) => t.items.length));
+      this.symbol = { tab: i, page: 0, hi: 0 };
+    }
+
+    symbolTab() { return this.symbolTabs()[this.symbol.tab]; }
+
+    // 這一頁的樣子：幾欄幾列
+    // 使用者可以拖視窗右下角調大小：三種格子（符號／顏文字／剪貼簿）各自記著自己的欄數、列數
+    symbolKind() { const t = this.symbolTab(); return t.kbd ? 'kbd' : t.wide ? 'wide' : t.clip ? 'clip' : 'grid'; }
+
+    symbolLayout() {
+      const kind = this.symbolKind();
+      if (kind === 'kbd') return { cols: 12, rows: 4, per: 48, bcols: 12, brows: 4 };
+      const base = kind === 'wide' ? [3, 6] : kind === 'clip' ? [3, 5] : [SYMBOL_PAGE.cols, SYMBOL_PAGE.rows];  // 顏文字比較長、剪貼簿一個方塊一筆
+      const lim = kind === 'grid' ? [base[0], 30, 2, 16] : [base[0], 8, 2, 14];  // 欄數下限（不能比原本窄，不然上面的分頁和下面的按鈕放不下）、上限、列數下限、上限
+      const sz = (this.symConfig.size || {})[kind] || base;
+      const cols = Math.max(lim[0], Math.min(lim[1], Math.round(sz[0]) || base[0])), rows = Math.max(lim[2], Math.min(lim[3], Math.round(sz[1]) || base[1]));
+      return { cols, rows, per: cols * rows, bcols: base[0], brows: base[1] };
+    }
+
+    // 外殼拖了視窗右下角：把目前這種格子改成 cols × rows，頁碼跟著換算（原本第一個看到的還是看得到）
+    symbolResize(cols, rows) {
+      const kind = this.symbolKind();
+      if (kind === 'kbd' || !this.symbol) return;
+      const old = this.symbolLayout(), first = this.symbol.page * old.per;
+      this.symConfig.size = Object.assign({}, this.symConfig.size, { [kind]: [Number(cols) || old.cols, Number(rows) || old.rows] });
+      const lay = this.symbolLayout();
+      this.symConfig.size[kind] = [lay.cols, lay.rows];  // 存的是夾過上下限之後的
+      this.symbol.page = Math.min(Math.floor(first / lay.per), this.symbolPages() - 1);
+      this.symbol.hi = Math.min(this.symbol.hi, Math.max(0, this.symbolPage().length - 1));
+      this.symConfig.changed = true;
+    }
+
+    symbolPages() { return Math.max(1, Math.ceil(this.symbolTab().items.length / this.symbolLayout().per)); }
+
     symbolPage() {
+      const s = this.symbol, per = this.symbolLayout().per;
+      return this.symbolTab().items.slice(s.page * per, s.page * per + per);
+    }
+
+    symbolLabels() {
+      if (this.symbolTab().clip) {
+        const list = this.clipList(), per = this.symbolLayout().per, base = this.symbol.page * per;
+        return this.symbolPage().map((t, i) => { const one = t.replace(/\s+/g, ' ').trim(), cut = [...one]; return (list[base + i] && list[base + i].pin ? '★ ' : '') + (cut.length > 40 ? cut.slice(0, 40).join('') + '…' : one); });
+      }
+      return this.symbolPage().map((ch) => SYMBOL_LABELS[ch] || ch);
+    }
+
+    // ── 剪貼簿記錄（Ctrl＋C 過的東西）：釘選的排最前面、清空時不會被刪 ──
+    clipList() { return this.clips.filter((c) => c.pin).concat(this.clips.filter((c) => !c.pin)); }
+
+    clipAdd(text) {
+      if (typeof text !== 'string' || !text.trim() || text.length > 2000) return;
+      const at = this.clips.findIndex((c) => c.t === text);
+      let pin = false;
+      if (at >= 0) { pin = this.clips[at].pin; this.clips.splice(at, 1); }
+      this.clips.unshift({ t: text, pin });
+      let n = 0;
+      this.clips = this.clips.filter((c) => c.pin || ++n <= 50);  // 沒釘選的最多留 50 筆
+      if (pin) this.symConfig.changed = true;
+    }
+
+    // 貼過（或再複製）的移到最前面
+    clipTouch(text) {
+      const at = this.clips.findIndex((c) => c.t === text);
+      if (at <= 0) return;
+      const [c] = this.clips.splice(at, 1);
+      this.clips.unshift(c);
+      if (c.pin) this.symConfig.changed = true;
+    }
+
+    // 拖曳排順序：整份清單的第 from 個拖到第 to 個（可以跨頁）
+    clipMove(from, to) {
+      if (this.symbol.sel) return;
+      const list = this.clipList(), per = this.symbolLayout().per;
+      const a = from, b = to;
+      if (a === b || a < 0 || b < 0 || a >= list.length || b >= list.length) return;
+      const [c] = list.splice(a, 1);
+      list.splice(b, 0, c);
+      this.clips = list;
+      this.symConfig.changed = true;
+      this.symbol.page = Math.floor(to / per);
+      this.symbol.hi = to % per;
+    }
+
+    // 釘選／取消釘選這頁第 i 筆
+    clipTogglePin(i) {
+      const text = this.symbolPage()[i];
+      const c = this.clips.find((x) => x.t === text);
+      if (!c) return;
+      c.pin = !c.pin;
+      this.symConfig.changed = true;
+      const max = Math.max(0, this.symbolPages() - 1);
+      if (this.symbol.page > max) this.symbol.page = max;
+    }
+
+    // 刪這頁第 i 筆：沒釘選的直接刪，釘選的先問（s.confirm 有值＝正在等確認）
+    clipDeleteAt(i) {
+      const s = this.symbol, text = this.symbolPage()[i];
+      if (text === undefined) return;
+      const c = this.clips.find((x) => x.t === text);
+      if (!c) return;
+      if (c.pin) { s.confirm = text; return; }
+      this.clips = this.clips.filter((x) => x !== c);
+      this.symConfig.changed = true;
+      const max = Math.max(0, this.symbolPages() - 1);
+      if (s.page > max) s.page = max;
+      s.hi = Math.min(s.hi, Math.max(0, this.symbolPage().length - 1));
+    }
+
+    clipDeleteConfirmed() {
+      const s = this.symbol, text = s.confirm;
+      s.confirm = null;
+      if (!text) return;
+      this.clips = this.clips.filter((x) => x.t !== text);
+      this.symConfig.changed = true;
+      const max = Math.max(0, this.symbolPages() - 1);
+      if (s.page > max) s.page = max;
+      s.hi = Math.min(s.hi, Math.max(0, this.symbolPage().length - 1));
+    }
+
+    // 清空：沒釘選的全部刪掉
+    clipClear() {
+      this.clips = this.clips.filter((c) => c.pin);
+      this.symConfig.changed = true;
+      if (this.symbol) { this.symbol.page = 0; this.symbol.hi = 0; }
+    }
+
+    // 面板下面的特別按鈕：常用＝把剛複製的東西加進常用；剪貼簿＝清空
+    symbolExtra(i = 0) {
+      const tab = this.symbolTab(), s = this.symbol;
+      if (s.confirm) { if (i === 0) this.clipDeleteConfirmed(); else s.confirm = null; return; }
+      if (tab.clip && s.sel) {  // 選取模式：全選／刪除所選／取消
+        if (i === 0) this.clipSelAll();
+        else if (i === 1) this.clipSelAll(true);
+        else if (i === 2) this.clipSelPin();
+        else if (i === 3) this.clipSelDelete();
+        else s.sel = null;
+        return;
+      }
+      if (tab.clip) { this.clipClear(); return; }
+      if (tab.id === 'fav') {
+        const t = this.clips.length ? this.clips[0].t : '';
+        const one = t.replace(/\s+/g, ' ').trim();
+        const favs = this.symConfig.favs = this.symConfig.favs || [];
+        if (one && one.length <= 20 && !favs.includes(one) && favs.length < 200) { favs.push(one); this.symConfig.changed = true; }
+      }
+    }
+
+    symbolExtras() {
+      const tab = this.symbolTab(), s = this.symbol;
+      if (s.confirm) return ['刪除(Enter)', '取消(Esc)'];
+      if (tab.clip && s.sel) { const n = s.sel.length, allPin = n > 0 && this.clips.filter((c) => s.sel.includes(c.t)).every((c) => c.pin); return ['全選', '不含★', `${allPin ? '取消★' : '★釘選'}(${n})`, `刪除(${n})`, '取消']; }
+      return tab.clip ? ['清空（不含釘選）'] : tab.id === 'fav' ? ['＋加入剛複製的'] : [];
+    }
+
+    // ── 剪貼簿的選取模式（長按某一筆進入）：勾選多筆一起刪除 ──
+    clipSelStart(i) {
+      const t = this.symbolPage()[i];
+      if (t === undefined || !this.symbolTab().clip) return;
+      this.symbol.sel = [t];
+    }
+
+    clipSelToggle(i) {
+      const t = this.symbolPage()[i], s = this.symbol;
+      if (t === undefined || !s.sel) return;
+      const at = s.sel.indexOf(t);
+      if (at >= 0) s.sel.splice(at, 1); else s.sel.push(t);
+    }
+
+    clipSelAll(skipPinned) {
+      const s = this.symbol, all = this.clipList().filter((c) => !(skipPinned && c.pin)).map((c) => c.t);
+      s.sel = s.sel && s.sel.length === all.length ? [] : all;  // 已經全選了，再按一次就全部取消
+    }
+
+    // 把勾選的全部釘選；如果勾的本來就全是釘選的，就改成全部取消釘選
+    clipSelPin() {
       const s = this.symbol;
-      const items = SYMBOLS[s.cat].items;
-      return items.slice(s.page * this.opts.pageSize, s.page * this.opts.pageSize + this.opts.pageSize);
+      if (!s.sel || !s.sel.length) return;
+      const hit = this.clips.filter((c) => s.sel.includes(c.t)), to = !hit.every((c) => c.pin);
+      hit.forEach((c) => { c.pin = to; });
+      s.sel = null;
+      this.symConfig.changed = true;
+      const max = Math.max(0, this.symbolPages() - 1);
+      if (s.page > max) s.page = max;
+      s.hi = Math.min(s.hi, Math.max(0, this.symbolPage().length - 1));
+    }
+
+    clipSelDelete() {
+      const s = this.symbol;
+      if (!s.sel || !s.sel.length) { s.sel = null; return; }
+      this.clips = this.clips.filter((c) => !s.sel.includes(c.t));
+      s.sel = null;
+      this.symConfig.changed = true;
+      const max = Math.max(0, this.symbolPages() - 1);
+      if (s.page > max) s.page = max;
+      s.hi = Math.min(s.hi, Math.max(0, this.symbolPage().length - 1));
+    }
+
+    // 外殼要畫的：所有分頁的名字、現在是哪一頁、這頁的符號
+    symbolView() {
+      const s = this.symbol, lay = this.symbolLayout(), tab = this.symbolTab();
+      return { tabs: this.symbolTabs().map((t) => t.name), tab: s.tab, items: tab.kbd ? tab.items : this.symbolLabels(), cols: lay.cols, rows: lay.rows, bcols: lay.bcols, brows: lay.brows, hi: tab.kbd ? -1 : s.hi, page: s.page, pages: this.symbolPages(), kbd: !!tab.kbd, wide: !!tab.wide, clip: !!tab.clip, selMode: !!s.sel, confirm: !!s.confirm, selected: tab.clip ? this.symbolPage().map((t) => !!(s.sel && s.sel.includes(t))) : [], extras: this.symbolExtras(), fav: tab.id === 'fav', recent: tab.id === 'recent', title: tab.name };
+    }
+
+    symbolSetTab(i) {
+      if (this.symbol) this.symbol.confirm = null;
+      const n = this.symbolTabs().length;
+      this.symbol.tab = ((i % n) + n) % n;
+      this.symbol.page = 0; this.symbol.hi = 0;
+      this.symConfig.last = this.symbolTab().id;
+    }
+
+    // 把第 from 個分頁拖到第 to 個位置（滑鼠拖曳分頁），目前選的分頁跟著它走
+    symbolMoveTab(from, to) {
+      const tabs = this.symbolTabs().map((t) => t.id), n = tabs.length;
+      if (!(from >= 0 && from < n && to >= 0 && to < n) || from === to) return;
+      const cur = tabs[this.symbol.tab];
+      const [t] = tabs.splice(from, 1);
+      tabs.splice(to, 0, t);
+      this.symConfig.order = tabs;
+      this.symbol.tab = tabs.indexOf(cur);
+      this.symConfig.changed = true;
+    }
+
+    // 目前分頁往左（-1）或往右（+1）挪一格，順序存起來
+    symbolPageTo(p) {  // 拖捲軸：直接跳到第 p 頁
+      const s = this.symbol;
+      if (!s) return;
+      const to = Math.max(0, Math.min(this.symbolPages() - 1, p | 0));
+      if (to !== s.page) { s.page = to; s.hi = 0; }
+    }
+
+    // 滑鼠滾輪翻頁（不繞圈：到底就停）
+    symbolScroll(dir) {
+      const s = this.symbol, pages = this.symbolPages();
+      if (!s) return;
+      const to = Math.max(0, Math.min(pages - 1, s.page + dir));
+      if (to !== s.page) { s.page = to; s.hi = 0; }
+    }
+
+    symbolReorder(dir) {
+      const tabs = this.symbolTabs().map((t) => t.id), i = this.symbol.tab, j = i + dir;
+      if (j < 0 || j >= tabs.length) return;
+      [tabs[i], tabs[j]] = [tabs[j], tabs[i]];
+      this.symConfig.order = tabs;
+      this.symbol.tab = j;
+      this.symbol.page = 0; this.symbol.hi = 0;
+    }
+
+    // 把這頁第 i 個符號加進（或移出）「常用」
+    symbolToggleFav(i) {
+      if (this.symbolTab().clip) { this.clipTogglePin(i); return; }
+      const ch = this.symbolPage()[i];
+      if (ch === undefined) return;
+      const favs = this.symConfig.favs = this.symConfig.favs || [];
+      const at = favs.indexOf(ch);
+      if (at >= 0) favs.splice(at, 1); else if (favs.length < 200) favs.push(ch);
+      const tab = this.symbolTab();
+      if (tab.id === 'fav') { const max = Math.max(0, this.symbolPages() - 1); if (this.symbol.page > max) this.symbol.page = max; this.symbol.hi = Math.min(this.symbol.hi, Math.max(0, this.symbolPage().length - 1)); }
+      this.symConfig.changed = true;
+    }
+
+    // 選了這頁第 i 個：keep＝選完面板還開著（滑鼠連續點）；沒有就關掉
+    symbolPick(i, out, keep) {
+      const ch = this.symbolPage()[i];
+      if (ch === undefined) return;
+      this.symbol.confirm = null;
+      if (this.symbol.sel) { this.clipSelToggle(i); return; }  // 選取模式：點一下是勾選，不是貼上
+      const s = this.symbol;
+      const fromRecent = this.symbolTab().id === 'recent', fromClip = this.symbolTab().clip;
+      this.symbol = null;
+      this.putSymbol(ch, out);
+      if (!fromRecent && !fromClip) this.symbolRecent(ch);
+      if (fromClip) this.clipTouch(ch);  // 貼過的排到最前面  // 在「最近使用」裡點不重排，格子才不會在滑鼠底下亂跑
+      if (keep) this.symbol = s;
+    }
+
+    // 記下最近用的符號（最新的在最前面，最多 60 個）
+    symbolRecent(ch) {
+      const r = this.symConfig.recent = this.symConfig.recent || [];
+      const at = r.indexOf(ch);
+      if (at === 0) return;
+      if (at > 0) r.splice(at, 1);
+      r.unshift(ch);
+      if (r.length > 60) r.length = 60;
+      this.symConfig.changed = true;
     }
 
     // 符號面板選的符號跟標點一樣：組字區有字就放進組字區，沒有就直接送出
     pickSymbol(ch, out) {
       this.symbol = null;
-      this.typePunct(ch, out);
+      this.putSymbol(ch, out);
+    }
+
+    // 沒在打字就直接送出（像手機的表情鍵盤，點了就輸入）；組字區有字就接在後面
+    putSymbol(ch, out) {
+      if (this.composing) this.typePunct(ch, out);
+      else { out.commit = (out.commit || '') + ch; out.handled = true; }
     }
 
     handleSymbolKey(k, out) {
       out.handled = true;
       const s = this.symbol;
-      const ps = this.opts.pageSize;
-      const pages = Math.ceil(SYMBOLS[s.cat].items.length / ps);
-      const digit = /^(Digit|Numpad)([1-9])$/.exec(k.code);
-      if (digit) {
-        const ch = this.symbolPage()[Number(digit[2]) - 1];
-        if (ch) this.pickSymbol(ch, out);
+      const tab = this.symbolTab();
+      if (k.code === 'Space' && k.ctrl) { this.symbol = null; out.handled = false; return out; }
+      // Ctrl＋D：加入或移出常用
+      if (k.alt || k.meta) { out.handled = false; return out; }  // 程式的快捷鍵照常用，面板留著
+      // 刪釘選的項目前的確認：Enter 刪除、Esc 取消，其他鍵先不理（以免誤刪）
+      if (s.confirm) {
+        if (k.code === 'Enter' || k.code === 'NumpadEnter') this.clipDeleteConfirmed();
+        else if (k.code === 'Escape') s.confirm = null;
+        return out;
+      }
+      // 剪貼簿：Delete 刪掉游標停的那一筆（釘選的要先確認）
+      if (k.code === 'Delete' && tab.clip && !s.sel && this.clipList().length) { this.clipDeleteAt(s.hi); return out; }
+      // Backspace（和沒有在選取時的 Delete）交給程式，面板留著：邊貼符號邊修改文字
+      if (k.code === 'Backspace' || (k.code === 'Delete' && !s.sel)) { out.handled = false; return out; }
+      // Ctrl＋← →：游標左右移一個字元（外殼自己移，不管程式的「整詞」規則）
+      if (k.ctrl && !k.shift && (k.code === 'ArrowLeft' || k.code === 'ArrowRight')) { out.moveCaret = k.code === 'ArrowLeft' ? -1 : 1; return out; }
+      // 用鍵盤選取程式裡的文字：Shift＋方向鍵、Ctrl＋Shift＋方向鍵、Home、End 交給程式（面板留著）
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k.code) && (k.shift || k.ctrl || k.code === 'Home' || k.code === 'End')) { out.handled = false; return out; }
+      if (s.sel && !k.ctrl) {  // 剪貼簿選取模式：Esc 取消、Delete 刪除所選、Enter／空白勾選
+        if (k.code === 'Escape') { s.sel = null; return out; }
+        if (k.code === 'Delete') { this.clipSelDelete(); return out; }
+      }
+      if (k.ctrl) {
+        if (k.code === 'KeyD' && !tab.kbd) this.symbolToggleFav(s.hi);
+        else out.handled = false;  // Ctrl＋A C V X Z…：交給程式（面板開著也能複製貼上）
         return out;
       }
       switch (k.code) {
-        case 'Escape': case 'Backquote': this.symbol = null; break;
-        case 'Tab': case 'ArrowDown': s.cat = (s.cat + (k.shift ? SYMBOLS.length - 1 : 1)) % SYMBOLS.length; s.page = 0; break;
-        case 'ArrowUp': s.cat = (s.cat + SYMBOLS.length - 1) % SYMBOLS.length; s.page = 0; break;
-        case 'Space': case 'ArrowRight': case 'PageDown': s.page = (s.page + 1) % pages; break;
-        case 'ArrowLeft': case 'PageUp': s.page = (s.page - 1 + pages) % pages; break;
+        case 'Escape': if (!tab.kbd || !k.shift) this.symbol = null; return out;
+        case 'Backquote':
+          if (k.shift && tab.kbd) break;
+          this.symbol = null;
+          return out;
+        case 'Tab': this.symbolSetTab(s.tab + (k.shift ? -1 : 1)); return out;
+        case 'BracketLeft': if (!tab.kbd) { this.symbolSetTab(s.tab - 1); return out; } break;  // [ ]：左右換分頁（單手也順）
+        case 'BracketRight': if (!tab.kbd) { this.symbolSetTab(s.tab + 1); return out; } break;
+        default: break;
+      }
+      // 全形鍵盤：按哪個鍵就打哪個全形字，空白鍵是全形空白，面板開著可以連續打
+      if (tab.kbd) {
+        if (['Enter', 'NumpadEnter', 'ArrowLeft', 'ArrowRight'].includes(k.code)) { this.symbol = null; return this.handleKeyInner(k); }
+        if (k.code === 'ArrowDown') { this.symbolSetTab(s.tab + 1); return out; }
+        if (k.code === 'ArrowUp') { this.symbolSetTab(s.tab - 1); return out; }
+        const ch = k.code === 'Space' ? '\u3000' : kbdChar(k.code.replace(/^Numpad/, 'Digit'), k.shift);
+        if (ch) { this.pickSymbol(ch, out); this.symbol = s; }
+        return out;
+      }
+      const lay = this.symbolLayout(), n = this.symbolPage().length, pages = this.symbolPages();
+      const digit = /^(Digit|Numpad)([1-9])$/.exec(k.code);
+      if (digit) { if (Number(digit[2]) <= n) this.symbolPick(Number(digit[2]) - 1, out); return out; }
+      // 方向鍵：到頁尾／頁首會接著翻到下一頁／上一頁（上下鍵保持同一欄）
+      const flip = (dp, hi) => {
+        s.page += dp;
+        const m = this.symbolPage().length;
+        s.hi = Math.max(0, Math.min(m - 1, hi));
+      };
+      const go = (d) => {
+        const to = s.hi + d;
+        if (to >= 0 && to < n) { s.hi = to; return; }
+        if (to < 0 && s.page > 0) { flip(-1, Infinity); return; }
+        if (to >= n && s.page < pages - 1) { flip(1, 0); return; }
+      };
+      const goV = (d) => {
+        const to = s.hi + d * lay.cols, col = s.hi % lay.cols;
+        if (to >= 0 && to < n) { s.hi = to; return; }
+        if (d > 0) {
+          if (s.page < pages - 1) { s.page++; const m = this.symbolPage().length; s.hi = Math.min(col, m - 1); }
+          else if (Math.floor(s.hi / lay.cols) < Math.floor((n - 1) / lay.cols)) s.hi = n - 1;  // 最後一排比較短：落在最後一個
+        } else if (s.page > 0) {
+          s.page--;
+          const m = this.symbolPage().length, lastRow = Math.floor((m - 1) / lay.cols);
+          s.hi = Math.min(lastRow * lay.cols + col, m - 1);
+        }
+      };
+      switch (k.code) {
+        case 'ArrowLeft': go(-1); break;
+        case 'ArrowRight': go(1); break;
+        case 'ArrowUp': goV(-1); break;
+        case 'ArrowDown': goV(1); break;
+        case 'Enter': case 'NumpadEnter': this.symbolPick(s.hi, out); break;
+        case 'Space': case 'PageDown': if (pages > 1) { s.page = (s.page + 1) % pages; s.hi = 0; } break;
+        case 'PageUp': if (pages > 1) { s.page = (s.page - 1 + pages) % pages; s.hi = 0; } break;
         default: break;
       }
       return out;
@@ -2057,7 +2470,7 @@
 
   // 英文模式打出來的字（retypeAsZhuyin 用來核對畫面上的字）
   const typedText = (keys) => keys.map(enCharOf).join('');
-  const api = { chineseNumber, numberChoices, dateChoices, parseMyWords, typedText, Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
+  const api = { KBD_ROWS, SYMBOL_TABS, KBD_CHAR: kbdChar, chineseNumber, numberChoices, dateChoices, parseMyWords, typedText, Dictionary, UserModel, LanguageModel, Engine, Composer, KEYMAP, PUNCT, punctOf, SYMBOLS, parseReading, formatReading, slotOf, hasAbbr };
   root.ShunDa = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
