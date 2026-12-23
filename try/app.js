@@ -282,8 +282,8 @@
     save();
   }
   $('strictChk').checked = composer.opts.strict;
-  $('strictChk').addEventListener('change', (e) => { composer.flushPending(); composer.opts.strict = e.target.checked; save(); render(); ta.focus(); });
-  $('modeBtn').addEventListener('mousedown', (e) => { e.preventDefault(); toggleMode(); ta.focus(); });
+  $('strictChk').addEventListener('change', (e) => { composer.flushPending(); composer.opts.strict = e.target.checked; save(); render(); focusPad(); });
+  $('modeBtn').addEventListener('mousedown', (e) => { e.preventDefault(); toggleMode(); focusPad(); });
 
   function insert(text) {
     const s = ta.selectionStart, e = ta.selectionEnd;
@@ -552,7 +552,7 @@
     add(String(wk.chars), '這 7 天打了幾個字');
     add(String(wk.reopen), '這 7 天反悔重選'); // Windows 版的完整週報在詞庫管理「打字週報」
     const r = el('button', 'stat reset', '歸零');
-    r.addEventListener('click', () => { Object.assign(composer.stats, { chars: 0, picks: 0, commits: 0, cleanCommits: 0 }); renderStats(); save(); ta.focus(); });
+    r.addEventListener('click', () => { Object.assign(composer.stats, { chars: 0, picks: 0, commits: 0, cleanCommits: 0 }); renderStats(); save(); focusPad(); });
     box.appendChild(r);
   }
 
@@ -639,10 +639,10 @@
       if (!expect) return;
       customTests.push({ expect, reading: lastSubmission.reading });
       lastSubmission = null;
-      save(); renderAddLast(); renderTests(); ta.focus();
+      save(); renderAddLast(); renderTests(); focusPad();
     });
     const no = el('button', null, '不用');
-    no.addEventListener('click', () => { lastSubmission = null; renderAddLast(); ta.focus(); });
+    no.addEventListener('click', () => { lastSubmission = null; renderAddLast(); focusPad(); });
     acts.append(ok, no);
     box.appendChild(acts);
   }
@@ -778,6 +778,70 @@
     const t = el && typeof el.selectionStart === 'number' ? el.value.slice(el.selectionStart, el.selectionEnd) : String(window.getSelection() || '');
     if (t) { composer.clipAdd(t); render(); }
   });
+  // ── 避開電腦的輸入法 ──
+  // 游標放在輸入框，瀏覽器會把按鍵先交給電腦的輸入法（微軟注音）。所以游標改放在「不能編輯」的區塊上，
+  // 瀏覽器不會對它啟動輸入法，按鍵原原本本進網頁，再轉給輸入框上的引擎處理。（沒有實體鍵盤的手機、平板維持原樣）
+  const padEl = $('pad');
+  const bypass = !(window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches);
+  if (bypass) {
+    ta.readOnly = true;
+    padEl.tabIndex = -1;
+    padEl.style.outline = 'none';
+    ta.addEventListener('focus', () => padEl.focus());   // 點輸入框（游標位置照樣設定）後，把焦點移到不能編輯的區塊
+    const forward = (type) => (e) => {
+      if (e.target !== padEl) return;
+      const ev = new KeyboardEvent(type, { key: e.key, code: e.code, keyCode: e.keyCode, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, repeat: e.repeat, bubbles: true, cancelable: true });
+      ta.dispatchEvent(ev);
+      if (ev.defaultPrevented) { e.preventDefault(); return; }
+      if (type !== 'keydown') return;
+      const n = ta.value.length;
+      const edit = (text, a0, b0) => { ta.setRangeText(text, a0, b0, 'end'); ta.dispatchEvent(new Event('input')); };
+      if (e.ctrlKey || e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'a') { e.preventDefault(); ta.select(); }
+        else if (k === 'c' || k === 'x') {
+          const t = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+          if (!t) return;
+          e.preventDefault();
+          if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
+          composer.clipAdd(t); render();
+          if (k === 'x') edit('', ta.selectionStart, ta.selectionEnd);
+        }
+        return;   // Ctrl+V 由下面的 paste 事件處理
+      }
+      if (e.altKey) return;
+      if (e.key.length === 1) { e.preventDefault(); edit(e.key, ta.selectionStart, ta.selectionEnd); }
+      else if (e.key === 'Enter') { e.preventDefault(); edit('\n', ta.selectionStart, ta.selectionEnd); }
+      else if (e.key === 'Backspace' || e.key === 'Delete') {
+        let a0 = ta.selectionStart, b0 = ta.selectionEnd;
+        if (a0 === b0) { if (e.key === 'Backspace') a0 = Math.max(0, a0 - 1); else b0 = Math.min(n, b0 + 1); }
+        e.preventDefault();
+        if (a0 !== b0) edit('', a0, b0);
+      } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+        e.preventDefault();
+        const lineStart = (i) => ta.value.lastIndexOf('\n', i - 1) + 1;
+        const lineEnd = (i) => { const j = ta.value.indexOf('\n', i); return j < 0 ? n : j; };
+        let q = e.key === 'ArrowLeft' ? ta.selectionStart - 1 : e.key === 'ArrowRight' ? ta.selectionEnd + 1
+          : e.key === 'Home' ? lineStart(ta.selectionStart) : e.key === 'End' ? lineEnd(ta.selectionEnd)
+          : e.key === 'ArrowUp' ? Math.max(0, lineStart(ta.selectionStart) - 1) : Math.min(n, lineEnd(ta.selectionEnd) + 1);
+        q = Math.max(0, Math.min(n, q));
+        if (e.shiftKey) { const anchor = ta.selectionDirection === 'backward' ? ta.selectionEnd : ta.selectionStart; ta.setSelectionRange(Math.min(anchor, q), Math.max(anchor, q), q < anchor ? 'backward' : 'forward'); }
+        else ta.setSelectionRange(q, q);
+        ta.dispatchEvent(new Event('select'));
+        render();
+      }
+    };
+    padEl.addEventListener('keydown', forward('keydown'));
+    padEl.addEventListener('keyup', forward('keyup'));
+    padEl.addEventListener('paste', (e) => {
+      const t = e.clipboardData && e.clipboardData.getData('text');
+      if (!t) return;
+      e.preventDefault();
+      ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end');
+      ta.dispatchEvent(new Event('input'));
+    });
+  }
+  function focusPad() { if (bypass) padEl.focus(); else ta.focus(); }
   render();
-  ta.focus();
+  focusPad();
 })();
