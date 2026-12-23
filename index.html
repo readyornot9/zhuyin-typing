@@ -702,9 +702,9 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
   // ── 用網頁內建的輸入法打字：把 try/ 頁面的輸入框嵌進來，打出的字同步到上面的輸入框，題目判分照舊 ──
   const valueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
   const nativeFocus = input.focus.bind(input);
-  let embedTa = null;
+  let embedTa = null, embedFocus = () => {};
   Object.defineProperty(input, 'value', { get() { return valueDesc.get.call(this); }, set(v) { valueDesc.set.call(this, v); if (embedTa && embedTa.value !== v) embedTa.value = v; } });
-  input.focus = (...a) => { if (embedTa) embedTa.focus(); else nativeFocus(...a); };
+  input.focus = (...a) => { if (embedTa) embedFocus(); else nativeFocus(...a); };
   const frame = $('embedFrame');
   function setEmbed(on) {
     try { localStorage.setItem('dn.embed', on ? '1' : '0'); } catch (e) { /* 存不了就算了 */ }
@@ -723,6 +723,37 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
       const ta = d.getElementById('ta');
       // 設成唯讀：瀏覽器就不會把這個框交給電腦的輸入法（微軟注音），按鍵直接給網頁內建的懂你注音；字由引擎程式寫進去，所以照樣打得進去
       ta.readOnly = true;
+      // 真正的關鍵：游標不放在輸入框，而是放在一個「不能編輯」的區塊上。瀏覽器對不能編輯的地方不會啟動電腦的輸入法（微軟注音），
+      // 按鍵就原原本本送到網頁；再把按鍵轉給內建的引擎處理。
+      ta.tabIndex = -1;
+      ta.style.pointerEvents = 'none';
+      d.body.tabIndex = -1;
+      d.body.style.outline = 'none';
+      embedFocus = () => d.body.focus();
+      d.addEventListener('mousedown', (e) => { e.preventDefault(); embedFocus(); });
+      const forward = (type) => (e) => {
+        if (e.target === ta) return;
+        if (type === 'keydown' && ['F5', 'F11', 'F12'].includes(e.key)) return;
+        const ev = new KeyboardEvent(type, { key: e.key, code: e.code, keyCode: e.keyCode, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, repeat: e.repeat, bubbles: true, cancelable: true });
+        ta.dispatchEvent(ev);
+        if (ev.defaultPrevented) { e.preventDefault(); return; }
+        if (type !== 'keydown' || e.ctrlKey || e.metaKey || e.altKey) return;
+        // 引擎沒處理的鍵（英文模式打字、方向鍵）：自己照一般輸入框的方式處理，因為輸入框沒有真的拿到焦點
+        const n = ta.value.length;
+        if (e.key.length === 1 || e.key === 'Enter') {
+          if (e.key === 'Enter') return;
+          e.preventDefault();
+          ta.setRangeText(e.key, ta.selectionStart, ta.selectionEnd, 'end');
+          ta.dispatchEvent(new Event('input'));
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+          e.preventDefault();
+          const pos = e.key === 'ArrowLeft' ? ta.selectionStart - 1 : e.key === 'ArrowRight' ? ta.selectionEnd + 1 : e.key === 'Home' ? 0 : n;
+          const q = Math.max(0, Math.min(n, pos));
+          ta.setSelectionRange(q, q);
+        }
+      };
+      d.addEventListener('keydown', forward('keydown'));
+      d.addEventListener('keyup', forward('keyup'));
       ta.addEventListener('keydown', (e) => {
         if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
         // 唯讀框原本不能刪字，退格鍵和 Delete 自己補上
@@ -746,7 +777,7 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
       ta.addEventListener('input', (e) => { valueDesc.set.call(input, ta.value); });
       embedTa = ta;
       ta.value = input.value;
-      ta.focus();
+      embedFocus();
     };
     frame.src = 'try/';
   }
