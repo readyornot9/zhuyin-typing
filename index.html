@@ -721,6 +721,19 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
       st.textContent = '.top,.stats,.tips,#imeWarn,#practice,.layout>:not(.writer),aside{display:none!important}html,body{background:transparent!important;margin:0!important;padding:0!important}.layout{display:block!important;padding:0!important;margin:0!important}.writer{padding:0!important;margin:0!important}.pad{min-height:0!important;height:64px!important;border:0!important;box-shadow:none!important;background:transparent!important}#ta{height:64px!important;min-height:0!important;font-size:22px!important;resize:none!important;padding:12px 16px!important}';
       d.head.appendChild(st);
       const ta = d.getElementById('ta');
+      // 設成唯讀：瀏覽器就不會把這個框交給電腦的輸入法（微軟注音），按鍵直接給網頁內建的懂你注音；字由引擎程式寫進去，所以照樣打得進去
+      ta.readOnly = true;
+      ta.addEventListener('keydown', (e) => {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        // 唯讀框原本不能刪字，退格鍵和 Delete 自己補上
+        if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+        let a0 = ta.selectionStart, b0 = ta.selectionEnd;
+        if (a0 === b0) { if (e.key === 'Backspace') a0 = Math.max(0, a0 - 1); else b0 = Math.min(ta.value.length, b0 + 1); }
+        if (a0 === b0) return;
+        e.preventDefault();
+        ta.setRangeText('', a0, b0, 'end');
+        ta.dispatchEvent(new Event('input'));
+      });
       ta.placeholder = '點這裡，用注音照著打（網頁內建輸入法）。打完一句會自動跳下一句';
       ta.addEventListener('keydown', (e) => {
         // 電腦的輸入法（微軟注音）還開著，按鍵會被它攔走，內建輸入法收不到
