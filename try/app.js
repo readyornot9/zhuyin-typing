@@ -68,6 +68,16 @@
     if (['Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) return;
 
     const key = { code: e.code || codeFromKey(e.key), shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey };
+    // 剛從英文救回中文的字按 Esc：還原成原本打的英文、切回英文
+    if (restoreText && key.code === 'Escape' && composer.composing && !composer.cand && !composer.symbol) {
+      e.preventDefault();
+      composer.reset();
+      insert(restoreText);
+      restoreText = '';
+      toggleMode();
+      return;
+    }
+    if (!composer.composing) restoreText = '';
     // 要送出（Enter、標點）但還沒複審過：先複審，等結果出來再送出
     if (willCommit(key) && nnNeedsRerank()) {
       e.preventDefault();
@@ -76,6 +86,7 @@
       return;
     }
     if (doKey(key)) e.preventDefault();
+    else if (composer.mode === 'en' && !composer.composing) recordEnKey(key);  // 英文模式打的字先記著：忘了切中文時用
   });
 
   // 注音組合錯誤的提示音：很短、很小聲的「嗒」
@@ -212,7 +223,7 @@
   }
 
   ta.addEventListener('keyup', (e) => {
-    if (e.key === 'Shift' && shiftTap && shiftTap.clean && Date.now() - shiftTap.t < 500) toggleMode();
+    if (e.key === 'Shift' && shiftTap && shiftTap.clean && Date.now() - shiftTap.t < 500) shiftToggle();
     if (e.key === 'Shift') shiftTap = null;
   });
 
@@ -222,6 +233,46 @@
   });
   ta.addEventListener('scroll', render);
   window.addEventListener('resize', render);
+
+  // ── 忘了切中文：英文模式打了一串其實是注音的鍵（284ru8 cl3），單按 Shift 換成中文；沒換成就連按兩下 Shift 強迫換 ──
+  const EN_RUN_KEY = /^(Key[A-Z]|Digit\d|Space|Comma|Period|Slash|Semicolon|Minus|Quote|BracketLeft|BracketRight|Equal|Backslash)$/;
+  let enRun = [], enRunAt = 0, enSkipWord = false, declined = null, restoreText = '';
+  function recordEnKey(k) {
+    const now = Date.now();
+    if (now - enRunAt > 30000) enRun = [];
+    enRunAt = now;
+    if (k.code === 'Backspace') { enRun.pop(); return; }
+    // 有大寫字母（App、iPhone）就是在打真的英文：這個字到空白為止都不記
+    if (k.shift && /^Key[A-Z]$/.test(k.code)) { enRun = []; enSkipWord = true; return; }
+    if (enSkipWord) { if (!/^Key[A-Z]$|^Digit\d$/.test(k.code)) enSkipWord = false; return; }
+    if (k.ctrl || k.alt || k.shift || !EN_RUN_KEY.test(k.code)) { enRun = []; return; }
+    enRun.push({ code: k.code });
+    if (enRun.length > 120) enRun.shift();
+  }
+  ta.addEventListener('mousedown', () => { enRun = []; declined = null; });
+
+  function shiftToggle() {
+    let keys = enRun, force = false;
+    enRun = [];
+    if (declined && Date.now() - declined.at < 500 && composer.mode === 'zh' && !composer.composing) { keys = declined.keys; force = true; }
+    declined = null;
+    if ((composer.mode === 'en' || force) && !composer.composing && keys.length) {
+      const typed = S.typedText(keys), pos = ta.selectionStart;
+      // 游標前面對得上剛打的那串才換（點過滑鼠、改過字就不動）
+      if (ta.selectionEnd === pos && ta.value.slice(0, pos).endsWith(typed) && composer.retypeAsZhuyin(keys, force)) {
+        ta.setRangeText('', pos - typed.length, pos, 'end');
+        ta.dispatchEvent(new Event('input'));
+        restoreText = typed;
+        composer.track('rescue');
+        render();
+        scheduleRerank();
+        save();
+        return;
+      }
+      if (composer.mode === 'en') declined = { keys, at: Date.now() };
+    }
+    toggleMode();
+  }
 
   function toggleMode() {
     const out = { commit: '' };
