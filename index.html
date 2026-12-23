@@ -165,6 +165,7 @@ header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content:
 .keys td:first-child { white-space: nowrap; font-weight: 700; color: var(--ink); width: 1%; }
 .product h4 { margin: 14px 0 2px; font-size: 15px; color: var(--ink); }
 .embedSw { display: block; font-size: 13px; color: var(--muted); margin: -4px 2px 0; }
+.embedWarn { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
 .embedSw input { margin-right: 6px; }
 #embedFrame { display: block; width: 100%; height: 300px; border: 0; border-top: 1px solid var(--line); background: transparent; }
 #embedFrame[hidden] { display: none; }
@@ -211,6 +212,7 @@ footer a { color: var(--accent); font-weight: 700; }
     <input id="typeIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="點這裡，用注音照著打。打完一句會自動跳下一句">
     <iframe id="embedFrame" title="網頁內建的懂你注音輸入法" hidden></iframe>
   </section>
+  <div class="embedWarn" id="embedWarn" hidden>偵測到你電腦的輸入法（微軟注音）還開著，按鍵被它攔走了。請按 <b>Win＋空白鍵</b> 切到「英文 / ENG」，再用內建的懂你注音打字。</div>
   <label class="embedSw" id="embedSw" hidden><input type="checkbox" id="embedChk"> 用網頁內建的「懂你注音」輸入法打字（不用安裝、不用切換電腦的輸入法；需要下載約 30 MB，第一次要等幾秒）</label>
 
   <div class="feedback" id="feedback"><span class="hint">按下第一個鍵才開始計時。標點不用打。Enter 可以提早送出，Esc 重新開始。忘了切中文、打成英文字母了？單按一下 Shift 會幫你換成中文。</span></div>
@@ -709,6 +711,7 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
     $('embedChk').checked = on;
     frame.hidden = !on;
     input.style.display = on ? 'none' : '';
+    $('embedWarn').hidden = true;
     if (!on) { embedTa = null; frame.removeAttribute('src'); nativeFocus(); return; }
     embedTa = null;
     frame.onload = () => {
@@ -720,11 +723,14 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
       const ta = d.getElementById('ta');
       ta.placeholder = '點這裡，用注音照著打（網頁內建輸入法）。打完一句會自動跳下一句';
       ta.addEventListener('keydown', (e) => {
-        if (e.isComposing) return;
+        // 電腦的輸入法（微軟注音）還開著，按鍵會被它攔走，內建輸入法收不到
+        if (e.isComposing || e.key === 'Process' || e.keyCode === 229) { $('embedWarn').hidden = false; return; }
+        $('embedWarn').hidden = true;
         if (!['Shift', 'Control', 'Alt', 'Meta', 'Enter', 'Escape', 'Tab'].includes(e.key)) begin();
         if (e.key === 'Enter' && !ta.classList.contains('composing')) setTimeout(() => { submit(); }, 0);
       });
-      ta.addEventListener('input', () => { valueDesc.set.call(input, ta.value); autoSubmit(); });
+      // 內建輸入法：打完按 Enter 才送出，不自動跳題（避免還在打就被送走）
+      ta.addEventListener('input', (e) => { valueDesc.set.call(input, ta.value); });
       embedTa = ta;
       ta.value = input.value;
       ta.focus();
