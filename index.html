@@ -164,6 +164,10 @@ header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content:
 .keys td { border-top: 1px solid var(--line); padding: 5px 8px; vertical-align: top; }
 .keys td:first-child { white-space: nowrap; font-weight: 700; color: var(--ink); width: 1%; }
 .product h4 { margin: 14px 0 2px; font-size: 15px; color: var(--ink); }
+.embedSw { display: block; font-size: 13px; color: var(--muted); margin: -4px 2px 0; }
+.embedSw input { margin-right: 6px; }
+#embedFrame { display: block; width: 100%; height: 300px; border: 0; border-top: 1px solid var(--line); background: transparent; }
+#embedFrame[hidden] { display: none; }
 .trybar { display: flex; gap: 10px; align-items: center; text-decoration: none; color: var(--ink); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 14px; font-size: 14px; line-height: 1.5; }
 .trybar[hidden] { display: none; }
 .trybar .new { flex: none; background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 12px; border-radius: 6px; padding: 2px 8px; }
@@ -205,7 +209,9 @@ footer a { color: var(--accent); font-weight: 700; }
     <div class="target" id="target" aria-live="polite"></div>
     <div class="next" id="next"></div>
     <input id="typeIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="點這裡，用注音照著打。打完一句會自動跳下一句">
+    <iframe id="embedFrame" title="網頁內建的懂你注音輸入法" hidden></iframe>
   </section>
+  <label class="embedSw" id="embedSw" hidden><input type="checkbox" id="embedChk"> 用網頁內建的「懂你注音」輸入法打字（不用安裝、不用切換電腦的輸入法；需要下載約 30 MB，第一次要等幾秒）</label>
 
   <div class="feedback" id="feedback"><span class="hint">按下第一個鍵才開始計時。標點不用打。Enter 可以提早送出，Esc 重新開始。忘了切中文、打成英文字母了？單按一下 Shift 會幫你換成中文。</span></div>
 
@@ -690,6 +696,47 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
     const now = Date.now(), force = now - declinedAt < 600;
     if (!(await rescueToZh(force))) declinedAt = now;
   });
+
+  // ── 用網頁內建的輸入法打字：把 try/ 頁面的輸入框嵌進來，打出的字同步到上面的輸入框，題目判分照舊 ──
+  const valueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const nativeFocus = input.focus.bind(input);
+  let embedTa = null;
+  Object.defineProperty(input, 'value', { get() { return valueDesc.get.call(this); }, set(v) { valueDesc.set.call(this, v); if (embedTa && embedTa.value !== v) embedTa.value = v; } });
+  input.focus = (...a) => { if (embedTa) embedTa.focus(); else nativeFocus(...a); };
+  const frame = $('embedFrame');
+  function setEmbed(on) {
+    try { localStorage.setItem('dn.embed', on ? '1' : '0'); } catch (e) { /* 存不了就算了 */ }
+    $('embedChk').checked = on;
+    frame.hidden = !on;
+    input.style.display = on ? 'none' : '';
+    if (!on) { embedTa = null; frame.removeAttribute('src'); nativeFocus(); return; }
+    embedTa = null;
+    frame.onload = () => {
+      const d = frame.contentDocument;
+      // 只留打字框和選字窗：其他（標題、統計、側欄、練習）全部藏起來
+      const st = d.createElement('style');
+      st.textContent = '.top,.stats,.tips,#imeWarn,#practice,.layout>:not(.writer),aside{display:none!important}html,body{background:transparent!important;margin:0!important;padding:0!important}.layout{display:block!important;padding:0!important;margin:0!important}.writer{padding:0!important;margin:0!important}.pad{min-height:0!important;height:64px!important;border:0!important;box-shadow:none!important;background:transparent!important}#ta{height:64px!important;min-height:0!important;font-size:22px!important;resize:none!important;padding:12px 16px!important}';
+      d.head.appendChild(st);
+      const ta = d.getElementById('ta');
+      ta.placeholder = '點這裡，用注音照著打（網頁內建輸入法）。打完一句會自動跳下一句';
+      ta.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (!['Shift', 'Control', 'Alt', 'Meta', 'Enter', 'Escape', 'Tab'].includes(e.key)) begin();
+        if (e.key === 'Enter' && !ta.classList.contains('composing')) setTimeout(() => { submit(); }, 0);
+      });
+      ta.addEventListener('input', () => { valueDesc.set.call(input, ta.value); autoSubmit(); });
+      embedTa = ta;
+      ta.value = input.value;
+      ta.focus();
+    };
+    frame.src = 'try/';
+  }
+  $('embedChk').addEventListener('change', (e) => setEmbed(e.target.checked));
+  if (window.FIREBASE_CONFIG) {
+    $('embedSw').hidden = false;
+    let saved = false; try { saved = localStorage.getItem('dn.embed') === '1'; } catch (e) { /* 沒存過 */ }
+    if (saved) setEmbed(true);
+  }
 
   // ── 模式 ──
   const modeBtns = { daily: $('mDaily'), minute: $('mMinute'), free: $('mFree') };
