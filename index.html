@@ -207,7 +207,7 @@ footer a { color: var(--accent); font-weight: 700; }
     <input id="typeIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="點這裡，用注音照著打。打完一句會自動跳下一句">
   </section>
 
-  <div class="feedback" id="feedback"><span class="hint">按下第一個鍵才開始計時。標點不用打。Enter 可以提早送出，Esc 重新開始。</span></div>
+  <div class="feedback" id="feedback"><span class="hint">按下第一個鍵才開始計時。標點不用打。Enter 可以提早送出，Esc 重新開始。忘了切中文、打成英文字母了？單按一下 Shift 會幫你換成中文。</span></div>
 
   <section class="result" id="result" hidden>
     <h2 id="resTitle"></h2>
@@ -517,7 +517,7 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
     input.disabled = false;
     input.value = '';
     $('result').hidden = true;
-    $('feedback').replaceChildren(el('span', 'hint', '按下第一個鍵才開始計時。標點不用打。Enter 可以提早送出，Esc 重新開始。'));
+    $('feedback').replaceChildren(el('span', 'hint', '按下第一個鍵才開始計時。標點不用打。Enter 可以提早送出，Esc 重新開始。忘了切中文、打成英文字母了？單按一下 Shift 會幫你換成中文。'));
     showSentence();
     updateClock();
     updateScore();
@@ -643,6 +643,53 @@ const SENTENCES = ["我等等要去超市買東西","你今天晚上有空嗎","
     if (t && latin(input.value) > latin(t)) return;
     if (t && norm(input.value).length >= norm(t).length) submit();
   }
+
+  // ── 忘了切中文：打成英文字母（284ru8 cl3），單按一下 Shift 換成中文（連按兩下＝強迫換）──
+  // 需要輸入法引擎（字典約 7 MB、語言模型約 11 MB），第一次用到才下載；只有網站正式版（有 try/ 資料夾）才有
+  const KEYCODE = { ' ': 'Space', ',': 'Comma', '.': 'Period', '/': 'Slash', ';': 'Semicolon', '-': 'Minus', "'": 'Quote', '[': 'BracketLeft', ']': 'BracketRight', '=': 'Equal', '\\': 'Backslash' };
+  const codeOf = (c) => /^[a-z]$/.test(c) ? 'Key' + c.toUpperCase() : /^\d$/.test(c) ? 'Digit' + c : KEYCODE[c];
+  let rescueEngine = null, rescueLoading = null, shiftT = null, declinedAt = 0;
+  function loadScript(src) { return new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => bad(new Error(src)); document.head.appendChild(sc); }); }
+  function loadRescue() {
+    if (rescueEngine) return Promise.resolve(rescueEngine);
+    rescueLoading = rescueLoading || (async () => {
+      await loadScript('try/dict.js'); await loadScript('try/engine.js');
+      try { await loadScript('try/lm.js'); } catch (e) { /* 沒有語言模型也能換，只是選字沒那麼準 */ }
+      const S = globalThis.ShunDa;
+      const dict = new S.Dictionary(globalThis.ZHUYIN_DICT), user = new S.UserModel(undefined, {});
+      const lm = globalThis.ZHUYIN_LM ? new S.LanguageModel(globalThis.ZHUYIN_LM) : null;
+      rescueEngine = { S, engine: new S.Engine(dict, user, lm) };
+      return rescueEngine;
+    })();
+    return rescueLoading;
+  }
+  async function rescueToZh(force) {
+    const text = input.value, keys = [...text].map((c) => ({ code: codeOf(c) }));
+    // 整格都是注音的按鍵（小寫英文、數字、空白、標點鍵）才換；有大寫、中文、不認得的符號就不動
+    if (!text.trim() || keys.some((k) => !k.code) || /[A-Z]/.test(text) || !window.FIREBASE_CONFIG) return false;
+    const note = (m) => $('feedback').replaceChildren(el('span', 'hint', m));
+    if (!rescueEngine) note('正在載入轉換引擎（第一次需要幾秒）…');
+    let r;
+    try { r = await loadRescue(); } catch (e) { note('轉換引擎載入失敗，請檢查網路。'); return false; }
+    if (input.value !== text) return false;
+    const composer = new r.S.Composer(r.engine, { strict: true });
+    if (!composer.retypeAsZhuyin(keys, force)) { composer.reset(); return false; }
+    composer.flushPending();
+    const out = { commit: '' };
+    composer.commitAll(out);
+    if (!out.commit) return false;
+    input.value = out.commit;
+    input.focus();
+    autoSubmit();
+    return true;
+  }
+  input.addEventListener('keydown', (e) => { if (e.key === 'Shift') { if (!e.repeat) shiftT = { t: Date.now(), clean: true }; } else if (shiftT) shiftT.clean = false; });
+  input.addEventListener('keyup', async (e) => {
+    if (e.key !== 'Shift' || !shiftT || !shiftT.clean || Date.now() - shiftT.t > 500) return;
+    shiftT = null;
+    const now = Date.now(), force = now - declinedAt < 600;
+    if (!(await rescueToZh(force))) declinedAt = now;
+  });
 
   // ── 模式 ──
   const modeBtns = { daily: $('mDaily'), minute: $('mMinute'), free: $('mFree') };
