@@ -349,6 +349,13 @@
       comp.style.top = pos.y + 'px';
     }
 
+    // 游標放在不能編輯的區塊時，瀏覽器不會畫輸入游標：自己畫一個閃爍的（組字中用組字區裡的那個）
+    if (typeof bypass !== 'undefined' && bypass) {
+      const on = document.activeElement === padEl && !showComp && ta.selectionStart === ta.selectionEnd;
+      fakeCaret.hidden = !on;
+      if (on) { fakeCaret.style.left = pos.x + parseFloat(getComputedStyle(ta).borderLeftWidth || 0) + 'px'; fakeCaret.style.top = pos.y + parseFloat(getComputedStyle(ta).borderTopWidth || 0) + (pos.lh - 30) / 2 + 'px'; }
+    }
+
     if (composer.cand) renderCandidates();
     else if (composer.symbol) renderSymbols();
     candBox.hidden = !composer.cand && !composer.symbol;
@@ -781,8 +788,9 @@
   // ── 避開電腦的輸入法 ──
   // 游標放在輸入框，瀏覽器會把按鍵先交給電腦的輸入法（微軟注音）。所以游標改放在「不能編輯」的區塊上，
   // 瀏覽器不會對它啟動輸入法，按鍵原原本本進網頁，再轉給輸入框上的引擎處理。（沒有實體鍵盤的手機、平板維持原樣）
-  const padEl = $('pad');
-  const bypass = !(window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches);
+  var padEl = $('pad');
+  var fakeCaret = document.createElement('div');
+  var bypass = !(window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches);
   if (bypass) {
     ta.readOnly = true;
     padEl.tabIndex = -1;
@@ -831,6 +839,14 @@
         render();
       }
     };
+    // 畫面上的游標：閃爍的細線；點一下、換焦點、移動游標時更新位置
+    fakeCaret.className = 'fakecaret'; fakeCaret.hidden = true;
+    padEl.appendChild(fakeCaret);
+    padEl.style.cursor = 'text'; ta.style.cursor = 'text';
+    padEl.addEventListener('focus', render);
+    padEl.addEventListener('blur', render);
+    ta.addEventListener('mouseup', () => setTimeout(render, 0));
+    ta.addEventListener('keyup', () => render());
     padEl.addEventListener('keydown', forward('keydown'));
     padEl.addEventListener('keyup', forward('keyup'));
     padEl.addEventListener('paste', (e) => {
