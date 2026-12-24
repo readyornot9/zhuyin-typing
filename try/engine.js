@@ -442,7 +442,8 @@
     unigramBonus(e) {
       let b = 0;
       const p = this.count('picks', e.r + '|' + e.w);
-      if (p) b += Math.min(3, 0.6 * Math.log1p(p));
+      // 只選過一次先給一點點（沒有前後文，不能因為「正式的」選過一次「式」，就讓所有「是的」都變成「式的」）
+      if (p) b += p === 1 ? 0.2 : Math.min(3, 0.6 * Math.log1p(p));
       const u = this.count('usage', e.w);
       if (u) b += Math.min(1.5, 0.3 * Math.log1p(u));
       return b;
@@ -456,10 +457,12 @@
       if (l) b += 6 + Math.log1p(l);
       // 自動選的沒改就送出：用越多次加越多，最多 3 分（手動選的至少 6 分，改過一次就會蓋過去）
       const a = this.count('accepts', prev.w + '|' + e.r + '|' + e.w);
-      if (a) b += Math.min(3, 1.2 * Math.log1p(a));
+      if (a) b += a === 1 ? 0.2 : Math.min(3, 1.2 * Math.log1p(a));
       if (prev.r) {
         const r = this.count('right', prev.r + '|' + prev.w + '|' + e.w);
-        if (r) b += 6 + Math.log1p(r);
+        // 「選的詞後面接什麼」沒有記前一個字，容易以偏概全：選過一次「式」（正式的）不能讓所有「是的」都變「式的」，
+        // 所以只選過一次只給一點點分（0.5），重複越多次才越有把握（2、4、最多 6 分）
+        if (r) b += r >= 4 ? 6 : [0, 0.3, 2, 4][r];
       }
       return b;
     }
